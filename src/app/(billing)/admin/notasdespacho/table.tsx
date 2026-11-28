@@ -16,10 +16,27 @@ interface TableProps {
   // Placa corregida por nota (id -> placa). Solo se edita en las notas seleccionadas.
   placasEditadas: Record<number, string>;
   setPlaca: ( id: number, value: string ) => void;
+  // Suma de las notas que quedaron tras los filtros
+  totalFiltradas: number;
+  // Productos de las notas filtradas y los ids de las notas que son solo de ese producto
+  productos: { producto: string; ids: number[] }[];
+  // La seleccion masiva solo se permite cuando las notas filtradas son de un solo cliente (una factura es de un RUC)
+  seleccionPorClienteUnico: boolean;
+  // Reemplaza la seleccion actual por estos ids
+  seleccionarNotas: ( ids: number[] ) => void;
 }
 
 export const NotasDespachoTable = ({ comprobantes, handleSelectNota, selectedNotas, rucFilter, setRucFilter,
-    fechaInicio, setFechaInicio, fechaFin, setFechaFin, placasEditadas, setPlaca }: TableProps) => {
+    fechaInicio, setFechaInicio, fechaFin, setFechaFin, placasEditadas, setPlaca,
+    totalFiltradas, productos, seleccionPorClienteUnico, seleccionarNotas }: TableProps) => {
+
+    const idsFiltrados = comprobantes.map(c => c.id || 0).filter(Boolean);
+    const botonClase = (activo: boolean) =>
+      `px-3 py-1.5 rounded-md border-2 text-xs font-bold transition-colors ${
+        activo ? 'border-blue-600 bg-blue-600 text-white' : 'border-blue-600 bg-white text-blue-700 hover:bg-blue-50'
+      } disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-white`;
+    const sonLaSeleccion = (ids: number[]) =>
+      ids.length > 0 && ids.length === selectedNotas.length && ids.every(id => selectedNotas.includes(id));
 
     return (
      <div className="lg:col-span-2 bg-white rounded-xl shadow-sm border border-gray-100 p-4">
@@ -62,7 +79,37 @@ export const NotasDespachoTable = ({ comprobantes, handleSelectNota, selectedNot
               />
             </div>
           </div>
-          
+
+          {/* Cantidad de notas que quedaron despues de aplicar los filtros */}
+          <p className="mb-3 text-sm text-gray-600">
+            <strong className="text-slate-800">{comprobantes.length}</strong> {comprobantes.length === 1 ? 'nota de despacho' : 'notas de despacho'}
+            {' '}· <strong className="text-slate-800">{currencyFormat(totalFiltradas)}</strong>
+          </p>
+
+          {/* Seleccion masiva: todas las filtradas o solo las de un producto (GLP, diésel, etc.) */}
+          {comprobantes.length > 0 && (
+            <div className="mb-4 flex flex-wrap items-center gap-2">
+              <span className="text-[11px] font-bold text-gray-500 uppercase tracking-wide">Seleccionar</span>
+              <button type="button" disabled={!seleccionPorClienteUnico} onClick={() => seleccionarNotas(idsFiltrados)}
+                className={botonClase(sonLaSeleccion(idsFiltrados))}>
+                Todas ({idsFiltrados.length})
+              </button>
+              {productos.map(({ producto, ids }) => (
+                <button key={producto} type="button" disabled={!seleccionPorClienteUnico} onClick={() => seleccionarNotas(ids)}
+                  className={botonClase(sonLaSeleccion(ids))}>
+                  Solo {producto} ({ids.length})
+                </button>
+              ))}
+              <button type="button" disabled={selectedNotas.length === 0} onClick={() => seleccionarNotas([])}
+                className="px-3 py-1.5 rounded-md border-2 border-gray-300 bg-white text-xs font-bold text-gray-600 hover:bg-gray-50 disabled:opacity-40 disabled:cursor-not-allowed">
+                Limpiar
+              </button>
+              {!seleccionPorClienteUnico && (
+                <span className="text-[11px] text-amber-700">Filtra por un solo cliente (RUC) para seleccionar en bloque: una factura es de un solo cliente.</span>
+              )}
+            </div>
+          )}
+
           <div className="overflow-x-auto">
             <table className="w-full text-sm text-left text-gray-500">
               <thead className="text-xs text-gray-700 uppercase bg-gray-50">

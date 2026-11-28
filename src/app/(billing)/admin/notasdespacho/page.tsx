@@ -53,6 +53,24 @@ export default function ConsolidacionDespachos () {
   const notasFiltradas = data.filter(n =>
     n.Receptor.numero_documento.includes(rucFilter) && dentroDelRango(n.fecha_hora)
   );
+  const totalFiltradas = notasFiltradas.reduce((acc, curr) => acc + Number(curr.total), 0);
+
+  // Productos de las notas filtradas, con las notas que son SOLO de ese producto (una nota con varios productos no entra en ninguno).
+  // Una factura consolidada es de un solo cliente: la seleccion masiva exige que las notas filtradas sean de un solo RUC.
+  const clientesFiltrados = new Set(notasFiltradas.map(n => n.Receptor.numero_documento));
+  const productosFiltrados = (() => {
+    const porProducto = new Map<string, number[]>();
+    for (const nota of notasFiltradas) {
+      const descripciones = new Set((nota.items ?? []).map(it => (it.descripcion || '').trim()).filter(Boolean));
+      if (descripciones.size !== 1 || !nota.id) continue;
+      const [producto] = Array.from(descripciones);
+      porProducto.set(producto, [...(porProducto.get(producto) ?? []), nota.id]);
+    }
+    return Array.from(porProducto, ([producto, ids]) => ({ producto, ids })).sort((a, b) => a.producto.localeCompare(b.producto));
+  })();
+  const seleccionPorClienteUnico = clientesFiltrados.size <= 1;
+  const seleccionarNotas = (ids: number[]) => setSelectedNotas(ids);
+
   const notasSeleccionadasData = notasFiltradas?.filter(n => selectedNotas.includes(n.id||0)) || [];
   const total = notasSeleccionadasData?.reduce((acc, curr) => acc + curr.total, 0) || 0;
   const totalGravadas = notasSeleccionadasData?.reduce((acc, curr) => acc + curr.gravadas, 0) || 0;
@@ -126,7 +144,7 @@ export default function ConsolidacionDespachos () {
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
         <div className="bg-white p-4 rounded-xl shadow-sm border border-gray-100">
           <span className="text-gray-400 text-xs font-bold uppercase">Notas Seleccionadas</span>
-          <h3 className="text-2xl font-black text-slate-800">{selectedNotas.length} comprobantes</h3>
+          <h3 className="text-2xl font-black text-slate-800">{notasSeleccionadasData.length} comprobantes</h3>
         </div>
         <div className="bg-white p-4 rounded-xl shadow-sm border border-gray-100">
           <span className="text-gray-400 text-xs font-bold uppercase">Monto Acumulado</span>
@@ -141,13 +159,15 @@ export default function ConsolidacionDespachos () {
           placasEditadas={placasEditadas} setPlaca={setPlaca}
           rucFilter={rucFilter} setRucFilter={setRucFilter}
           fechaInicio={fechaInicio} setFechaInicio={setFechaInicio}
-          fechaFin={fechaFin} setFechaFin={setFechaFin} />
+          fechaFin={fechaFin} setFechaFin={setFechaFin}
+          totalFiltradas={totalFiltradas} productos={productosFiltrados}
+          seleccionPorClienteUnico={seleccionPorClienteUnico} seleccionarNotas={seleccionarNotas} />
 
         {/* PANEL DE ACCIÓN DE FACTURACIÓN (Ocupa 1 columna) */}
         <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-5 h-fit sticky top-6">
           <h2 className="text-md font-bold text-gray-800 mb-4 border-b pb-2">Generar Comprobante Global</h2>
           
-          {selectedNotas.length === 0 ? (
+          {notasSeleccionadasData.length === 0 ? (
             <p className="text-xs text-gray-400 text-center py-6">
               Selecciona una o más notas de despacho de la lista para consolidar la factura.
             </p>
@@ -201,7 +221,7 @@ export default function ConsolidacionDespachos () {
               </div>
 
               <button className="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-3 rounded-xl shadow-md transition-all text-sm mt-4" onClick={handleSubmit} >
-                🧾 Emitir Factura Resumen ({selectedNotas.length})
+                🧾 Emitir Factura Resumen ({notasSeleccionadasData.length})
               </button>
             </div>
           )}
