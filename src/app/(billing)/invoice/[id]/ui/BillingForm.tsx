@@ -24,7 +24,8 @@ export const BillingForm = ({ orders, subTotal, totalIgv, total }: Props) => {
     const [isProcessing, setIsProcessing] = useState(false);
     
     const removeAllProducts = useOrderAbastecimientoStore((state) => state.removeAllProducts);
-    
+    const unlockBilling = useOrderAbastecimientoStore((state) => state.unlockBilling);
+
     // 1. Consumimos las notas del Store de Zustand
     const notas = useOrderAbastecimientoStore((state) => state.notas);
     const observaciones = useOrderAbastecimientoStore((state) => state.observaciones);
@@ -36,6 +37,14 @@ export const BillingForm = ({ orders, subTotal, totalIgv, total }: Props) => {
         ...initialBillingForm, 
         efectivo: total 
     });
+
+    // El bloqueo de los campos del cliente se guarda en el navegador: si se abandono una venta (o una consolidacion de notas)
+    // con un cliente cargado, quedaba activo y la casilla del documento aparecia inactiva en la venta siguiente.
+    // Una venta nueva (sin notas de despacho consolidadas) siempre arranca con los campos libres.
+    useEffect(() => {
+        if (notas.length === 0) unlockBilling();
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []);
 
     // 2. EFECTO PROFESIONAL: Escucha cambios en 'total' y en 'notas' de forma unificada
     useEffect(() => {

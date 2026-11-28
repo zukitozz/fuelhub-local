@@ -224,7 +224,8 @@ export const useOrderAbastecimientoStore = create<State>()(
                 set({ items: updatedItems });
             },
             removeAllProducts: () => {
-                set({ items: [], notas: [], observaciones: '' });
+                // Terminada la venta, los campos del cliente quedan libres para la siguiente
+                set({ items: [], notas: [], observaciones: '', isBillingBlocked: false });
             },
         }),
         {
