@@ -118,10 +118,30 @@ import { toLocaleStorage } from './formats';
                     if (tipo_comprobante === Constants.TIPO_COMPROBANTE.NOTA_CREDITO && usuarioEmisor.recordset[0]?.rol !== Constants.ROL.ADMIN_ROLE) {
                         throw new Error('Solo un administrador puede emitir notas de crédito');
                     }
-                    //El administrador solo emite notas de credito, notas de despacho y el comprobante nuevo de una correccion
-                    if (usuarioEmisor.recordset[0]?.rol === Constants.ROL.ADMIN_ROLE && tipo_comprobante !== Constants.TIPO_COMPROBANTE.NOTA_CREDITO
-                        && tipo_comprobante !== Constants.TIPO_COMPROBANTE.NOTA_DESPACHO && !opciones.esCorreccion) {
-                        throw new Error('Un administrador solo puede emitir notas de despacho; las demás ventas se emiten por los despachadores. Para cambiar un comprobante ya emitido usa Modificar');
+                    //El administrador solo emite notas de credito, notas de despacho, la factura que consolida notas de despacho y el
+                    //comprobante nuevo de una correccion
+                    const esAdminEmisor = usuarioEmisor.recordset[0]?.rol === Constants.ROL.ADMIN_ROLE;
+                    const idsNotasAConsolidar = Array.isArray(comprobante.notas) ? comprobante.notas.map(Number).filter(n => Number.isInteger(n) && n > 0) : [];
+                    const esConsolidacion = tipo_comprobante === Constants.TIPO_COMPROBANTE.FACTURA && idsNotasAConsolidar.length > 0;
+                    if (esAdminEmisor && tipo_comprobante !== Constants.TIPO_COMPROBANTE.NOTA_CREDITO
+                        && tipo_comprobante !== Constants.TIPO_COMPROBANTE.NOTA_DESPACHO && !esConsolidacion && !opciones.esCorreccion) {
+                        throw new Error('Un administrador solo puede emitir notas de despacho y facturar notas de despacho pendientes; las demás ventas se emiten por los despachadores. Para cambiar un comprobante ya emitido usa Modificar');
+                    }
+                    //La factura que consolida notas se valida en el servidor (no solo en la pantalla): todas deben ser notas de despacho
+                    //pendientes de facturar y del mismo cliente que la factura. Va antes de pedir correlativo para no consumir uno.
+                    if (esAdminEmisor && esConsolidacion) {
+                        const sqlNotasRequest = new sql.Request(transaction);
+                        const marcadores = idsNotasAConsolidar.map((_, i) => `@nota${i}`).join(', ');
+                        idsNotasAConsolidar.forEach((idNota, i) => sqlNotasRequest.input(`nota${i}`, sql.Int, idNota));
+                        sqlNotasRequest.input('documentoFactura', sql.NVarChar, Receptor?.numero_documento || '');
+                        const notasValidas = await sqlNotasRequest.query(`
+                            SELECT COUNT(*) AS validas
+                            FROM Comprobantes n INNER JOIN Receptores r ON r.id = n.ReceptorId
+                            WHERE n.id IN (${marcadores}) AND n.tipo_comprobante = '50' AND n.estado_nota_despacho IS NULL
+                              AND r.numero_documento = @documentoFactura`);
+                        if (Number(notasValidas.recordset[0]?.validas) !== new Set(idsNotasAConsolidar).size) {
+                            throw new Error('Las notas de despacho elegidas ya fueron facturadas o no pertenecen al cliente de la factura. Actualiza la lista de notas.');
+                        }
                     }
                     //La nota de despacho es un documento interno (no va a SUNAT) y comparte la serie de los despachadores aunque la emita un
                     //administrador: no hay serie de administrador para ella.
