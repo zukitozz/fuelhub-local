@@ -12,7 +12,6 @@ import {
   IoCashOutline,
   IoWalletOutline,
   IoCloseOutline,
-  IoCarOutline,
   IoLogOutOutline,
   IoPeopleOutline,
   IoPersonOutline,
@@ -204,15 +203,6 @@ export const Sidebar = () => {
               <IoPeopleOutline size={30} />
               <span className="ml-3 text-xl">Usuarios</span>
             </Link>
-
-            <Link
-              href="/market"
-              onClick={() => closeMenu()}
-              className="flex items-center mt-5 p-2 hover:bg-gray-100 rounded transition-all"
-            >
-              <IoCarOutline size={30} />
-              <span className="ml-3 text-xl">Vender</span>
-            </Link> 
 
             <Link
               href="/admin/receptores"

@@ -22,6 +22,18 @@ export const NumeroDocumento = ({ formValues, setFormValues, sinBloqueo = false 
 
     // Badge e input verde derivados del store: única fuente de verdad, se apaga solo al revertir descuentos
     const hasDiscount = useOrderAbastecimientoStore((state) => state.items.some(item => item.descuento_aplicado));
+    const removeDiscounts = useOrderAbastecimientoStore((state) => state.removeDiscounts);
+    const unlockBilling = useOrderAbastecimientoStore((state) => state.unlockBilling);
+    // Con notas de despacho consolidadas los datos del cliente vienen de las notas y no se pueden cambiar
+    const hayNotas = useOrderAbastecimientoStore((state) => state.notas.length > 0);
+
+    // Salida del bloqueo para quien cargo un cliente por error: revierte los descuentos del cliente anterior y libera los campos.
+    // El descuento del cliente nuevo solo se aplica al buscarlo (Enter), asi que no se puede conservar el del anterior.
+    const handleCambiarCliente = () => {
+        removeDiscounts();
+        unlockBilling();
+        setFormValues({ ...formValues, numeroDocumento: '', razonSocial: '', direccion: '', placa: '' });
+    };
 
     const handleChangeNumeroDocumento = (event: React.ChangeEvent<HTMLInputElement>) => {
         setFormValues({ ...formValues, numeroDocumento: event.target.value });
@@ -106,6 +118,15 @@ export const NumeroDocumento = ({ formValues, setFormValues, sinBloqueo = false 
                 autoComplete="off"
                 disabled={isBillingBlocked && !sinBloqueo}
             />
+            {isBillingBlocked && !sinBloqueo && !hayNotas && (
+                <button
+                    type="button"
+                    onClick={handleCambiarCliente}
+                    className="mt-1 text-[11px] font-bold text-blue-700 underline hover:text-blue-900"
+                >
+                    Cambiar cliente{hasDiscount ? ' (se quita el descuento)' : ''}
+                </button>
+            )}
             {esClientesVarios(formValues.numeroDocumento) && (
                 <p className="text-[11px] text-gray-500 mt-1">Clientes varios: nombre y dirección fijos. La placa queda solo en el comprobante, no se asocia al cliente.</p>
             )}

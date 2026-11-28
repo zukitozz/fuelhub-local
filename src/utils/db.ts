@@ -118,14 +118,13 @@ import { toLocaleStorage } from './formats';
                     if (tipo_comprobante === Constants.TIPO_COMPROBANTE.NOTA_CREDITO && usuarioEmisor.recordset[0]?.rol !== Constants.ROL.ADMIN_ROLE) {
                         throw new Error('Solo un administrador puede emitir notas de crédito');
                     }
-                    //El administrador solo emite notas de credito, notas de despacho, la factura que consolida notas de despacho y el
-                    //comprobante nuevo de una correccion
+                    //El administrador no vende (no tiene Market ni despachos): solo emite notas de credito, la factura que consolida notas
+                    //de despacho y el comprobante nuevo de una correccion (que puede ser una nota de despacho)
                     const esAdminEmisor = usuarioEmisor.recordset[0]?.rol === Constants.ROL.ADMIN_ROLE;
                     const idsNotasAConsolidar = Array.isArray(comprobante.notas) ? comprobante.notas.map(Number).filter(n => Number.isInteger(n) && n > 0) : [];
                     const esConsolidacion = tipo_comprobante === Constants.TIPO_COMPROBANTE.FACTURA && idsNotasAConsolidar.length > 0;
-                    if (esAdminEmisor && tipo_comprobante !== Constants.TIPO_COMPROBANTE.NOTA_CREDITO
-                        && tipo_comprobante !== Constants.TIPO_COMPROBANTE.NOTA_DESPACHO && !esConsolidacion && !opciones.esCorreccion) {
-                        throw new Error('Un administrador solo puede emitir notas de despacho y facturar notas de despacho pendientes; las demás ventas se emiten por los despachadores. Para cambiar un comprobante ya emitido usa Modificar');
+                    if (esAdminEmisor && tipo_comprobante !== Constants.TIPO_COMPROBANTE.NOTA_CREDITO && !esConsolidacion && !opciones.esCorreccion) {
+                        throw new Error('Un administrador no emite ventas: solo puede facturar notas de despacho pendientes y modificar comprobantes ya emitidos (Modificar). Las ventas las emiten los despachadores');
                     }
                     //La factura que consolida notas se valida en el servidor (no solo en la pantalla): todas deben ser notas de despacho
                     //pendientes de facturar y del mismo cliente que la factura. Va antes de pedir correlativo para no consumir uno.

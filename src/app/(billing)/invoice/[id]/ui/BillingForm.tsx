@@ -40,9 +40,12 @@ export const BillingForm = ({ orders, subTotal, totalIgv, total }: Props) => {
 
     // El bloqueo de los campos del cliente se guarda en el navegador: si se abandono una venta (o una consolidacion de notas)
     // con un cliente cargado, quedaba activo y la casilla del documento aparecia inactiva en la venta siguiente.
-    // Una venta nueva (sin notas de despacho consolidadas) siempre arranca con los campos libres.
+    // Se suelta al abrir una venta nueva SOLO si no hay un descuento aplicado: ese bloqueo existe para que, con el descuento de un
+    // cliente ya cargado, no se pueda escribir otro cliente. Con descuento aplicado el bloqueo se mantiene y la unica salida es
+    // reiniciar el cliente con el boton del tipo de comprobante, que revierte los descuentos (ver TipoComprobanteSelector).
+    const hayDescuentoAplicado = useOrderAbastecimientoStore((state) => state.items.some(item => item.descuento_aplicado));
     useEffect(() => {
-        if (notas.length === 0) unlockBilling();
+        if (notas.length === 0 && !hayDescuentoAplicado) unlockBilling();
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
 
@@ -70,15 +73,6 @@ export const BillingForm = ({ orders, subTotal, totalIgv, total }: Props) => {
 
     const { tipoComprobante, tipoDocumento, numeroDocumento, razonSocial, placa, direccion, efectivo, tarjeta, yape } = formValues;
     const UsuarioId = +(session?.user.id || 0);
-
-    // El administrador solo puede emitir notas de despacho: se deja ese tipo elegido y es el unico que se ofrece
-    // (no aplica a la consolidacion de notas de despacho en una factura: ahi el tipo lo fija el efecto de las notas)
-    const soloNotaDespacho = session?.user?.rol === Constants.ROL.ADMIN_ROLE && notas.length === 0;
-    useEffect(() => {
-        if (soloNotaDespacho && tipoComprobante !== Constants.TIPO_COMPROBANTE.NOTA_DESPACHO) {
-            setFormValues(prevValues => ({ ...prevValues, tipoComprobante: Constants.TIPO_COMPROBANTE.NOTA_DESPACHO }));
-        }
-    }, [soloNotaDespacho, tipoComprobante]);
 
     // La serie activa (segun rol del usuario) decide si se puede elegir una fecha de
     // emision retroactiva para el tipo de comprobante actualmente seleccionado.
@@ -264,12 +258,7 @@ export const BillingForm = ({ orders, subTotal, totalIgv, total }: Props) => {
         <div className="flex justify-between items-center">
             <h2 className="text-2xl mb-2 font-bold text-slate-800">{getTitle()}</h2>
         </div>
-        <TipoComprobanteSelector
-            formValues={formValues}
-            setFormValues={setFormValues}
-            disabled={isDisabled}
-            soloTipos={soloNotaDespacho ? [Constants.TIPO_COMPROBANTE.NOTA_DESPACHO] : undefined}
-        />
+        <TipoComprobanteSelector formValues={formValues} setFormValues={setFormValues} disabled={isDisabled} />
         <div className="flex flex-col mt-5">
 
             <form onSubmit={handlerProcessBilling} autoComplete="off" className="flex flex-col">
