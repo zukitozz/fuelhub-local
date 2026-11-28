@@ -1,6 +1,6 @@
 "use client";
 
-import { SetStateAction, useEffect, useState } from 'react';
+import { SetStateAction, useEffect, useRef, useState } from 'react';
 
 import { IoInformationOutline } from "react-icons/io5";
 import { authenticate } from '@/actions';
@@ -70,7 +70,7 @@ export const LoginForm = () => {
         )}
       </div>
 
-        <LoginButton />
+        <LoginButton exito={state === 'Success'} />
       {/* <button type="submit" className="btn-primary">
         Ingresar
       </button> */}
@@ -89,13 +89,32 @@ export const LoginForm = () => {
   );
 };
 
-function LoginButton() {
+// Un clic = un inicio de sesion (cada uno registra un login). El boton queda bloqueado:
+//  - mientras se envia (pending);
+//  - despues de un login correcto hasta que termina la redireccion: antes se volvia a habilitar apenas el servidor
+//    respondia y se podia hacer clic otra vez durante la navegacion;
+//  - con un seguro propio contra dos clics dentro del mismo instante, antes de que React marque pending.
+function LoginButton({ exito }: Readonly<{ exito: boolean }>) {
   const { pending } = useFormStatus();
+  const enviando = useRef(false);
+
+  useEffect(() => {
+    if (!pending) enviando.current = false;
+  }, [pending]);
+
+  const bloqueado = pending || exito;
 
   return (
-    <button className={`${pending ? "btn-disabled" : "btn-primary"}`} disabled={pending}
-      type="submit">
-      Ingresar
+    <button className={`${bloqueado ? "btn-disabled" : "btn-primary"}`} disabled={bloqueado}
+      type="submit"
+      onClick={(event) => {
+        if (enviando.current || bloqueado) {
+          event.preventDefault();
+          return;
+        }
+        enviando.current = true;
+      }}>
+      {bloqueado ? 'Ingresando...' : 'Ingresar'}
     </button>
   );
 }

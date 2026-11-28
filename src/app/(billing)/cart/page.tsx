@@ -1,10 +1,16 @@
 import Link from 'next/link';
+import { redirect } from 'next/navigation';
 
+import { auth } from '@/auth.config';
 import { BarcodeListener, Title } from '@/components';
+import { Constants } from '@/utils/constants';
 import { ProductsInCart } from './ui/ProductsInCart';
 import { OrderSummary } from './ui/OrderSummary';
 
-export default function CartPage() {
+export default async function CartPage() {
+  // El administrador no vende: no tiene carrito (solo factura notas de despacho y modifica comprobantes)
+  const session = await auth();
+  if (session?.user?.rol === Constants.ROL.ADMIN_ROLE) redirect('/historic');
 
 
   // redirect('/empty');
