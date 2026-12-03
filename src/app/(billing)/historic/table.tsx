@@ -175,6 +175,7 @@ export const HistoricosTable = ({ page, perPage }: TableProps) => {
                                     puedeNotaCredito={!!item.enviado && !item.errors && !item.nc_en_espera && !item.numeracion_documento_afectado
                                         && item.correccion_estado !== 'PENDIENTE' && item.correccion_estado !== 'APROBADA'}
                                     puedeModificar={puedeCorregirAdmin(item)}
+                                    puedeModificarNotaDespacho={item.tipo_codigo === Constants.TIPO_COMPROBANTE.NOTA_DESPACHO && (item.estado_nota_despacho === null || item.estado_nota_despacho === undefined)}
                                 />
                             ) : (
                                 <ImpresionOperador id={item.id || 0} session={session} />

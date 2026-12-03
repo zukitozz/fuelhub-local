@@ -12,10 +12,12 @@ interface Props {
     // Solo se ofrece lo que corresponde a ese comprobante (mismas reglas de siempre)
     puedeNotaCredito: boolean;
     puedeModificar: boolean;
+    // Nota de despacho pendiente de facturar: solo se puede cambiar su cliente y su placa (no se convierte en boleta ni factura)
+    puedeModificarNotaDespacho?: boolean;
 }
 
 // Un solo boton "Acciones" para el administrador: reimprimir, nota de credito y modificar
-export const AccionesAdmin = ({ id, session, puedeNotaCredito, puedeModificar }: Props) => {
+export const AccionesAdmin = ({ id, session, puedeNotaCredito, puedeModificar, puedeModificarNotaDespacho = false }: Props) => {
     const [abierto, setAbierto] = useState(false);
     const contenedor = useRef<HTMLDivElement>(null);
 
@@ -64,6 +66,9 @@ export const AccionesAdmin = ({ id, session, puedeNotaCredito, puedeModificar }:
                     )}
                     {puedeModificar && (
                         <Link role="menuitem" href={`/historic/corregir/${id}`} className={itemClase}><IoCreateOutline size={16} className={iconoClase} /> Modificar</Link>
+                    )}
+                    {puedeModificarNotaDespacho && (
+                        <Link role="menuitem" href={`/historic/nota-despacho/${id}`} className={itemClase}><IoCreateOutline size={16} className={iconoClase} /> Modificar</Link>
                     )}
                 </div>
             )}
