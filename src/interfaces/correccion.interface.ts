@@ -18,6 +18,15 @@ export interface ICorreccionInput {
     comentario?: string;
 }
 
+// Edicion de una nota de despacho pendiente de facturar (solo administrador): cambiar de cliente y la placa
+export interface INotaDespachoEdicion {
+    id: number;
+    numero_documento: string;
+    razon_social: string;
+    direccion: string;
+    placa: string;
+}
+
 export interface ISolicitudCorreccion {
     id: number;
     ComprobanteId: number;
