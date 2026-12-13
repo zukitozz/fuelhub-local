@@ -19,6 +19,7 @@ import {
   IoShirtOutline,
   IoTicketOutline,
   IoListOutline,
+  IoRepeatOutline,
   IoTimeOutline,
   IoCartOutline,
 } from "react-icons/io5";
@@ -238,6 +239,15 @@ export const Sidebar = () => {
             >
               <IoListOutline size={30} />
               <span className="ml-3 text-xl">Series</span>
+            </Link>
+
+            <Link
+              href="/admin/reemisiones"
+              onClick={() => closeMenu()}
+              className="flex items-center mt-5 p-2 hover:bg-gray-100 rounded transition-all"
+            >
+              <IoRepeatOutline size={30} />
+              <span className="ml-3 text-xl">Reemisiones</span>
             </Link>
           </>
         )}

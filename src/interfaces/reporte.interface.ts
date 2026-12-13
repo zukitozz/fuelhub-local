@@ -62,6 +62,10 @@ export interface IReporteDeclaracionMensual {
     pago_yape: number;
     //RUC del emisor: es el mismo en todas las filas
     ruc: string;
+    //EMITIDO, o RECHAZADO SUNAT / NO ENVIADO SUNAT si la factura fue reemitida (sale con montos en 0)
+    estado: string;
+    //En la original: la factura que la reemplaza. En la nueva: la original que reemplaza
+    reemplazo: string | null;
 }
 
 export interface IReporteCierreTurno {

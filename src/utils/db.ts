@@ -52,9 +52,11 @@ import { toLocaleStorage } from './formats';
     // stock de tienda: la mercaderia se vendio una sola vez y ya se desconto con el comprobante original.
     // esCorreccion: el comprobante nuevo que reemplaza a otro corregido; es lo unico que un administrador puede emitir
     // ademas de notas de credito (un administrador modifica comprobantes, no genera ventas nuevas).
+    // esReemision: la factura nueva que reemplaza a una que SUNAT no acepto (rechazada fuera de fecha o no enviada en plazo).
+    // La emite el administrador, como esCorreccion, y no vuelve a validar el credito (lo consumio la original).
     // fechaEmisionFija: la fecha de emision viene fijada por el sistema (una nota de despacho que reemplaza a una factura conserva
     // la fecha de esa factura), asi que no exige que la serie permita fecha retroactiva. Nunca puede ser posterior a hoy.
-    export async function saveBillingTransaction(comprobante: IComprobanteAdmin, opciones: { omitirStock?: boolean; esCorreccion?: boolean; fechaEmisionFija?: boolean } = {}): Promise<IComprobanteAdmin> {
+    export async function saveBillingTransaction(comprobante: IComprobanteAdmin, opciones: { omitirStock?: boolean; esCorreccion?: boolean; esReemision?: boolean; fechaEmisionFija?: boolean } = {}): Promise<IComprobanteAdmin> {
         config.database = process.env.DB_DATABASE_AUXILIAR||"";
         try {
             const { 
@@ -123,7 +125,7 @@ import { toLocaleStorage } from './formats';
                     const esAdminEmisor = usuarioEmisor.recordset[0]?.rol === Constants.ROL.ADMIN_ROLE;
                     const idsNotasAConsolidar = Array.isArray(comprobante.notas) ? comprobante.notas.map(Number).filter(n => Number.isInteger(n) && n > 0) : [];
                     const esConsolidacion = tipo_comprobante === Constants.TIPO_COMPROBANTE.FACTURA && idsNotasAConsolidar.length > 0;
-                    if (esAdminEmisor && tipo_comprobante !== Constants.TIPO_COMPROBANTE.NOTA_CREDITO && !esConsolidacion && !opciones.esCorreccion) {
+                    if (esAdminEmisor && tipo_comprobante !== Constants.TIPO_COMPROBANTE.NOTA_CREDITO && !esConsolidacion && !opciones.esCorreccion && !opciones.esReemision) {
                         throw new Error('Un administrador no emite ventas: solo puede facturar notas de despacho pendientes y modificar comprobantes ya emitidos (Modificar). Las ventas las emiten los despachadores');
                     }
                     //La factura que consolida notas se valida en el servidor (no solo en la pantalla): todas deben ser notas de despacho
@@ -269,7 +271,8 @@ import { toLocaleStorage } from './formats';
                         esCredito = afectado.recordset[0]?.es_credito ? 1 : 0;
                     } else if (comprobante.es_credito && (tipo_comprobante === Constants.TIPO_COMPROBANTE.FACTURA || tipo_comprobante === Constants.TIPO_COMPROBANTE.BOLETA)) {
                         esCredito = 1;
-                        if (!opciones.esCorreccion) {
+                        //La reemision (factura que reemplaza a una rechazada por SUNAT) tampoco: el credito lo consumio la original
+                        if (!opciones.esCorreccion && !opciones.esReemision) {
                             if (esClientesVarios(Receptor.numero_documento)) {
                                 throw new Error('Una venta al crédito necesita un cliente identificado');
                             }
