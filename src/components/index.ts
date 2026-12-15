@@ -9,3 +9,4 @@ export * from './product/quantity-selector/QuantitySelector';
 export * from './ui/sidebar/Sidebar';
 export * from './ui/print/Printbutton';
 export * from './cierres';
+export * from './ui/alerta-dia-sin-cerrar/AlertaDiaSinCerrar';

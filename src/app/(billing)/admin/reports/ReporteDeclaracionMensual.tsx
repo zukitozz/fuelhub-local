@@ -63,6 +63,8 @@ interface IFilaReporte {
     moneda: string;
     formaPago: string;
     ruc: string;
+    estado: string;
+    reemplazo: string;
 }
 
 //Misma transformacion para la tabla en pantalla y para el Excel, asi no se desfasan
@@ -91,6 +93,8 @@ const construirFila = (item: IReporteDeclaracionMensual): IFilaReporte => {
         moneda: item.tipo_moneda || '',
         formaPago: formaDePago(item.pago_efectivo, item.pago_tarjeta, item.pago_yape),
         ruc: item.ruc || '',
+        estado: item.estado || 'EMITIDO',
+        reemplazo: item.reemplazo || '',
     };
 };
 
@@ -155,6 +159,7 @@ export const ReporteDeclaracionMensual = () => {
             'importe_total',
             'fecha_documento_afectado', 'serie_afectado', 'numero_afectado',
             'total_venta', 'tipo_moneda', 'forma_pago', 'ruc',
+            'estado', 'reemplazo',
         ];
 
         const rows: (string | number)[][] = [columnas];
@@ -166,6 +171,7 @@ export const ReporteDeclaracionMensual = () => {
                 fila.baseImponible, fila.igv, fila.importeTotal,
                 fila.refFecha, fila.refSerie, fila.refNumero,
                 fila.totalVenta, fila.moneda, fila.formaPago, fila.ruc,
+                fila.estado, fila.reemplazo,
             ]);
         });
 
@@ -180,6 +186,7 @@ export const ReporteDeclaracionMensual = () => {
             { wch: 12 }, { wch: 10 }, { wch: 12 },    // Referencia: Fecha, Serie, Número
             { wch: 12 }, { wch: 10 }, { wch: 14 },    // Total Venta, Moneda, Forma de pago
             { wch: 14 },                              // RUC (del emisor)
+            { wch: 18 }, { wch: 14 },                 // Estado, Reemplazo (facturas reemitidas)
         ];
 
         const workbook = XLSX.utils.book_new();
@@ -225,6 +232,7 @@ export const ReporteDeclaracionMensual = () => {
                             <th className="px-6 py-3 text-left text-xs font-bold text-gray-500 uppercase tracking-wider">Fecha</th>
                             <th className="px-6 py-3 text-left text-xs font-bold text-gray-500 uppercase tracking-wider">Hora</th>
                             <th className="px-6 py-3 text-left text-xs font-bold text-gray-500 uppercase tracking-wider">Total</th>
+                            <th className="px-6 py-3 text-left text-xs font-bold text-gray-500 uppercase tracking-wider">Estado</th>
                         </tr>
                     </thead>
                     <tbody className="bg-white divide-y divide-gray-200 text-sm">
@@ -234,6 +242,10 @@ export const ReporteDeclaracionMensual = () => {
                                 <td className="px-6 py-4 whitespace-nowrap text-gray-600">{toLocaleOnlyDate(item.fecha_emision)}</td>
                                 <td className="px-6 py-4 whitespace-nowrap text-gray-600">{item.hora}</td>
                                 <td className="px-6 py-4 whitespace-nowrap font-semibold text-gray-900">{item.total_venta}</td>
+                                <td className={`px-6 py-4 whitespace-nowrap ${item.estado && item.estado !== 'EMITIDO' ? 'text-red-700' : 'text-gray-600'}`}>
+                                    {item.estado && item.estado !== 'EMITIDO' ? item.estado : ''}
+                                    {item.reemplazo ? `${item.estado && item.estado !== 'EMITIDO' ? ' → ' : 'Reemplaza a '}${item.reemplazo}` : ''}
+                                </td>
                             </tr>
                         ))}
                     </tbody>

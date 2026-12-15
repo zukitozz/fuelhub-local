@@ -91,31 +91,54 @@ export async function obtieneReporteCierreDiarioDetallado(fecha: string): Promis
 
 export async function obtieneReporteDeclaracionMensual(fecha: string): Promise<IReporteDeclaracionMensual[]> {
     const split_fecha = fecha.split("-");
+    const db = process.env.DB_DATABASE_AUXILIAR||"";
+    //Facturas reemitidas (docs/sql/reemisiones.sql): la original no aceptada por SUNAT sale con estado y montos en 0,
+    //y la nueva con el numero de la original en "reemplazo", asi el total del mes no se duplica. Si la tabla aun no
+    //existe en la estacion, el reporte sale como antes.
+    const existeReemisiones = (await executeQuery<{ existe: number }[]>(db,
+        `select case when OBJECT_ID('dbo.Reemisiones', 'U') is null then 0 else 1 end as existe`))?.[0]?.existe === 1;
+    //signo: -1 nota de credito, 0 factura original reemitida (no vale para SUNAT), 1 el resto
+    const signo = existeReemisiones
+        ? `(case when ro.id is not null then 0 when tipo_comprobante = '07' then -1 else 1 end)`
+        : `(case when tipo_comprobante = '07' then -1 else 1 end)`;
+    const columnasReemision = existeReemisiones
+        ? `case when ro.id is null then 'EMITIDO' when ro.motivo = 'NO_ENVIADA_EN_PLAZO' then 'NO ENVIADO SUNAT' else 'RECHAZADO SUNAT' end as estado,
+           ISNULL(ro.nuevo_numeracion, rn.numeracion_original) as reemplazo`
+        : `'EMITIDO' as estado, cast(null as nvarchar(20)) as reemplazo`;
+    const joinsReemision = existeReemisiones
+        ? `left join Reemisiones ro on ro.ComprobanteId = c.id and ro.estado = 'EMITIDA'
+           left join Reemisiones rn on rn.nuevo_id = c.id`
+        : '';
+    const filtroErrores = existeReemisiones
+        ? `(ISNULL(c.errors, '') = '' or ro.id is not null)`
+        : `ISNULL(c.errors, '') = ''`;
     const cierres = await executeQuery<IReporteDeclaracionMensual[]>(
-        process.env.DB_DATABASE_AUXILIAR||"", 
+        db,
         `
             select
                 c.id, c.fecha_emision, LEFT(convert(varchar,c.fecha_hora,108), 8) as hora,
-                case when tipo_comprobante = '07' then CAST(c.total_venta as decimal(18,2)) * -1 else CAST(c.total_venta as decimal(18,2)) end as total_venta, 
-                c.volumen,
+                CAST(c.total_venta as decimal(18,2)) * ${signo} as total_venta,
+                ${existeReemisiones ? 'case when ro.id is not null then 0 else c.volumen end' : 'c.volumen'} as volumen,
                 c.numeracion_comprobante,
                 r.numero_documento, r.razon_social,
                 i.descripcion,
-                case when tipo_comprobante = '07' then CAST(ISNULL(i.valor_venta, 0) as decimal(18,2)) * -1 else CAST(ISNULL(i.valor_venta, 0) as decimal(18,2)) end as valor_venta,
-                case when tipo_comprobante = '07' then CAST(ISNULL(i.igv_venta, 0) as decimal(18,2)) * -1 else CAST(ISNULL(i.igv_venta, 0) as decimal(18,2)) end as igv_venta,
+                CAST(ISNULL(i.valor_venta, 0) as decimal(18,2)) * ${signo} as valor_venta,
+                CAST(ISNULL(i.igv_venta, 0) as decimal(18,2)) * ${signo} as igv_venta,
                 c.fecha_documento_afectado, c.numeracion_documento_afectado,
                 c.tipo_moneda,
                 CAST(ISNULL(c.pago_efectivo, 0) as decimal(18,2)) as pago_efectivo,
                 CAST(ISNULL(c.pago_tarjeta, 0) as decimal(18,2)) as pago_tarjeta,
                 CAST(ISNULL(c.pago_yape, 0) as decimal(18,2)) as pago_yape,
-                c.ruc
+                c.ruc,
+                ${columnasReemision}
             from Comprobantes c
             inner join Receptores r on c.ReceptorId = r.id
             inner join Items i on i.ComprobanteId = c.id
-            where YEAR(fecha_emision) = '${split_fecha[0]}' and MONTH(fecha_emision) = '${split_fecha[1]}' and tipo_comprobante in ('01','03','07') and ISNULL(c.errors, '') = ''
+            ${joinsReemision}
+            where YEAR(fecha_emision) = '${split_fecha[0]}' and MONTH(fecha_emision) = '${split_fecha[1]}' and tipo_comprobante in ('01','03','07') and ${filtroErrores}
             order by c.fecha_emision, c.id, i.id;
         `
-    );    
+    );
     return cierres;
 }
 

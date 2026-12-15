@@ -1,5 +1,5 @@
 import { auth } from "@/auth.config";
-import { TopMenu } from "@/components";
+import { AlertaDiaSinCerrar, TopMenu } from "@/components";
 import { Sidebar } from "@/components/ui/sidebar/Sidebar";
 import { redirect } from 'next/navigation';
 
@@ -14,6 +14,7 @@ export default async function BillingLayout( { children }: {
 
   return (
     <main className="min-h-screen">
+      <AlertaDiaSinCerrar />
       <TopMenu />
       <Sidebar />
       <div className="px-0 sm:px-10">
