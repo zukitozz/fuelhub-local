@@ -1,3 +1,4 @@
+import { formatearPlaca } from '@/utils/placa';
 import { IReceptorPlaca } from '@/interfaces';
 import React from 'react'
 interface SuggestionInputProps {
@@ -10,7 +11,7 @@ export const SuggestionPlacaInput = ({ suggestions, onSelect } : SuggestionInput
         <ul>
             {
                 suggestions.map((suggestion) => (
-                    <li key={`${suggestion.id}-${suggestion.placa}`}>
+                    <li key={`${suggestion.id}-${formatearPlaca(suggestion.placa)}`}>
                         <button 
                             className="px-4 py-2 hover:bg-gray-100 cursor-pointer" 
                             onClick={() => onSelect(suggestion)}>

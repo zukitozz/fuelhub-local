@@ -9,6 +9,8 @@ export interface IBillingForm {
     tarjeta: number|string;
     yape: number|string;
     fechaEmision: string;
+    // Observacion opcional del comprobante (se guarda en Comprobantes.comentario)
+    observacion?: string;
     // Venta al credito (factura/boleta a un cliente con credito)
     esCredito?: boolean;
 }

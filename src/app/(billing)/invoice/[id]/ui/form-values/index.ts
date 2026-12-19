@@ -2,6 +2,7 @@ export * from './AvisoCredito';
 export * from './Direccion';
 export * from './FechaEmision';
 export * from './NumeroDocumento';
+export * from './Observacion';
 export * from './Placa';
 export * from './RazonSocial';
 export * from './SuggestionInput';
