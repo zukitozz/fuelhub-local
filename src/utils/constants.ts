@@ -49,6 +49,12 @@ export const Constants = {
     // a que la boleta afectada sea aceptada por SUNAT. No es un error. Va precedido de un
     // timestamp "[AAAA-MM-DD HH:MM:SS] ", por eso se busca con LIKE '%...%' y no por prefijo.
     NC_ESPERANDO_MARCA: 'ESPERANDO (no es un error):',
+    // Boleta anulada al modificarla sin nota de credito (docs/sql/anulaciones-boleta.sql): su errors empieza con
+    // este texto. Ya no vale como venta; el facturador la informa a SUNAT con estado 3 desde el dia siguiente.
+    BOLETA_ANULADA_MARCA: 'ANULADA (no es un error):',
+    // Hasta esta hora de Lima una boleta emitida hoy se puede modificar sin nota de credito (el resumen diario
+    // de boletas sale a las 00:10; se deja una hora de margen).
+    HORA_LIMITE_ANULACION_BOLETA: '23:10',
     // Comprobantes dados de baja a mano (p. ej. los anteriores a la migracion a facturador-api):
     // su errors empieza con este texto. Nunca llegaron a SUNAT y no hay nada que corregir.
     COMPROBANTE_EXCLUIDO_MARCA: 'EXCLUIDO',    

@@ -18,11 +18,13 @@ interface Props {
     fechaEmision?: string;
     // El comprobante supera el tope de dias: solo se puede convertir en nota de despacho
     soloNotaDespacho?: boolean;
+    // Boleta de hoy: se anula sin nota de crédito (ver anulableSinNotaCredito en actions/correcciones)
+    sinNotaCredito?: boolean;
 }
 
 // El grifero propone los datos correctos (receptor, placa, tipo de pago) y la razón del cambio.
 // No se emite nada: el administrador revisa y aprueba la corrección desde el histórico.
-export const CorreccionForm = ({ comprobanteId, numeracion, total, inicial, modoAdmin = false, fechaEmision = '', soloNotaDespacho = false }: Props) => {
+export const CorreccionForm = ({ comprobanteId, numeracion, total, inicial, modoAdmin = false, fechaEmision = '', soloNotaDespacho = false, sinNotaCredito = false }: Props) => {
     const router = useRouter();
     const [formValues, setFormValues] = useState<IBillingForm>(inicial);
     // Solo el administrador puede elegir nota de despacho como comprobante nuevo
@@ -107,7 +109,11 @@ export const CorreccionForm = ({ comprobanteId, numeracion, total, inicial, modo
     };
 
     let descripcion = 'Ingresa los datos correctos. El administrador revisará la corrección y, al aprobarla, emitirá el comprobante nuevo. El comprobante actual no se modifica.';
-    if (modoAdmin) {
+    if (modoAdmin && sinNotaCredito) {
+        descripcion = notaDespacho
+            ? `Al confirmar, la boleta actual queda anulada sin nota de crédito (se informa a SUNAT en el resumen de mañana) y se emite una nota de despacho con estos datos, con la misma fecha del comprobante original (${fechaEmision}).`
+            : 'Ingresa los datos correctos. Al confirmar, la boleta actual queda anulada sin nota de crédito (se informa a SUNAT en el resumen de mañana) y se emite un comprobante nuevo con estos datos.';
+    } else if (modoAdmin) {
         descripcion = notaDespacho
             ? `Al confirmar se emite una nota de crédito (con la fecha de hoy) que anula el comprobante actual y una nota de despacho con estos datos, con la misma fecha del comprobante original (${fechaEmision}).`
             : 'Ingresa los datos correctos. Al confirmar se emite una nota de crédito que anula el comprobante actual y un comprobante nuevo con estos datos (ambos con la fecha de hoy).';

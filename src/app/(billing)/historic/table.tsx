@@ -143,7 +143,11 @@ export const HistoricosTable = ({ page, perPage }: TableProps) => {
                             {!!item.esperando && (
                                 <span title={item.errors} className="bg-amber-100 text-amber-800 inline-flex items-center text-xs font-semibold px-2.5 py-1 rounded-full cursor-help">ESPERANDO</span>
                             )}
-                            {item.errors && !item.esperando && (
+                            {/* Boleta anulada al modificarla sin nota de crédito: tampoco es un error */}
+                            {!!item.anulada && (
+                                <span title={item.errors} className="bg-gray-200 text-gray-700 inline-flex items-center text-xs font-semibold px-2.5 py-1 rounded-full cursor-help">ANULADA</span>
+                            )}
+                            {item.errors && !item.esperando && !item.anulada && (
                                 <Link href={"#"} className="bg-red-100 text-red-800 hover:bg-red-200 inline-flex items-center text-xs font-semibold px-2.5 py-1 rounded-full">ERROR</Link>
                             )}
                             {/* Aceptado por SUNAT: enviado y sin error */}

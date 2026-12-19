@@ -88,12 +88,31 @@ async function validarElegibilidad(comprobanteId: number, islaSesion: number, ad
     return ok();
 }
 
+// Una boleta emitida hoy se modifica sin nota de credito si todavia no son las HORA_LIMITE_ANULACION_BOLETA (hora de Lima):
+// queda anulada y el facturador la informa a SUNAT con estado 3 desde el dia siguiente (docs/sql/anulaciones-boleta.sql).
+// Si la tabla AnulacionesBoleta aun no existe en la estacion, se sigue con la nota de credito como siempre.
+async function anulableSinNotaCredito(comprobanteId: number): Promise<boolean> {
+    const filas = await executeQuery<{ anulable: number }[]>(db(),
+        `SELECT CASE WHEN OBJECT_ID('dbo.AnulacionesBoleta', 'U') IS NOT NULL
+                       AND c.tipo_comprobante = '03'
+                       AND CAST(c.fecha_emision AS date) = CAST(DATEADD(hour, -5, GETUTCDATE()) AS date)
+                       AND CAST(DATEADD(hour, -5, GETUTCDATE()) AS time) < CAST(@limite AS time)
+                     THEN 1 ELSE 0 END AS anulable
+         FROM Comprobantes c WHERE c.id = @id`,
+        [
+            { name: 'id', value: comprobanteId, type: sql.Int },
+            { name: 'limite', value: Constants.HORA_LIMITE_ANULACION_BOLETA, type: sql.NVarChar },
+        ]);
+    return Number(filas?.[0]?.anulable) === 1;
+}
+
 export async function verificarCorreccion(comprobanteId: number): Promise<IRespuestaCorreccion> {
     const session = await auth();
     if (!session?.user) return { status: false, message: 'Sesión no válida' };
     const admin = esAdmin(session.user.rol);
     const r = await validarElegibilidad(comprobanteId, Number(session.user.islaId) || 0, admin, admin ? 'ventana' : false);
-    return { status: r.ok, message: r.message, soloNotaDespacho: r.soloNotaDespacho, fechaEmision: r.fechaEmision };
+    const sinNotaCredito = r.ok && admin ? await anulableSinNotaCredito(comprobanteId) : false;
+    return { status: r.ok, message: r.message, soloNotaDespacho: r.soloNotaDespacho, fechaEmision: r.fechaEmision, sinNotaCredito };
 }
 
 export async function crearSolicitudCorreccion(input: ICorreccionInput): Promise<IRespuestaCorreccion> {
@@ -282,8 +301,19 @@ export async function rechazarSolicitud(id: number, motivo: string): Promise<IRe
 // Aprueba la corrección: emite la nota de crédito por anulación sobre el original y un comprobante
 // nuevo con los datos del grifero, ambos a nombre del administrador. El original no se modifica
 // (solo se marca con su nota de crédito, como hace el flujo normal de N.Crédito).
+// Excepción: una boleta de hoy, antes de HORA_LIMITE_ANULACION_BOLETA (ver anulableSinNotaCredito), no lleva nota de
+// crédito: queda anulada (AnulacionesBoleta + marca en errors) y el facturador la informa a SUNAT con estado 3.
 // Cada paso se registra en la solicitud apenas termina, así que si algo falla a la mitad se puede
 // volver a aprobar y continúa donde quedó, sin repetir la nota de crédito.
+// La corrección ya anuló el original sin nota de crédito (un intento anterior que falló a la mitad)
+async function anulacionRegistrada(solicitudId: number): Promise<boolean> {
+    const filas = await executeQuery<{ existe: number }[]>(db(),
+        `SELECT CASE WHEN OBJECT_ID('dbo.AnulacionesBoleta', 'U') IS NULL THEN 0
+                     WHEN EXISTS (SELECT 1 FROM AnulacionesBoleta WHERE SolicitudCorreccionId = @id) THEN 1 ELSE 0 END AS existe`,
+        [{ name: 'id', value: solicitudId, type: sql.Int }]);
+    return Number(filas?.[0]?.existe) === 1;
+}
+
 export async function aprobarSolicitud(id: number): Promise<IRespuestaCorreccion> {
     const session = await auth();
     if (!esAdmin(session?.user?.rol)) return { status: false, message: 'Solo un administrador puede aprobar correcciones' };
@@ -303,9 +333,29 @@ export async function aprobarSolicitud(id: number): Promise<IRespuestaCorreccion
         // fecha_emision es de tipo date (medianoche UTC): se lee en UTC para no correrla un día
         const fechaOriginal = new Date(original.fecha_emision as unknown as string).toISOString().slice(0, 10);
 
-        // 1) Nota de crédito por anulación (misma forma que la que emite BillingEditForm)
+        // 1) Anulación del original: sin nota de crédito si es una boleta de hoy (ver anulableSinNotaCredito). La
+        //    decisión queda registrada en AnulacionesBoleta, así un reintento sigue por el mismo camino.
         let ncNumeracion = sol.nc_numeracion;
-        if (!ncNumeracion) {
+        let porAnulacion = !ncNumeracion && await anulacionRegistrada(id);
+        if (!ncNumeracion && !porAnulacion && original.tipo_comprobante === Constants.TIPO_COMPROBANTE.BOLETA
+            && await anulableSinNotaCredito(sol.ComprobanteId)) {
+            // Solo se registra la decisión: la boleta se marca anulada recién cuando existe el comprobante nuevo (paso 3),
+            // así si algo falla a la mitad el original sigue intacto (incluido es_credito, que hereda el nuevo).
+            await executeQuery(db(),
+                `IF NOT EXISTS (SELECT 1 FROM AnulacionesBoleta WHERE ComprobanteId = @comprobanteId)
+                     INSERT INTO AnulacionesBoleta (ComprobanteId, numeracion_comprobante, SolicitudCorreccionId, AdministradorId)
+                     VALUES (@comprobanteId, @numeracion, @solicitud, @admin);`,
+                [
+                    { name: 'comprobanteId', value: sol.ComprobanteId, type: sql.Int },
+                    { name: 'numeracion', value: original.numeracion_comprobante, type: sql.NVarChar },
+                    { name: 'solicitud', value: id, type: sql.Int },
+                    { name: 'admin', value: adminId, type: sql.Int },
+                ]);
+            porAnulacion = true;
+        }
+
+        // 1b) Si no, nota de crédito por anulación (misma forma que la que emite BillingEditForm)
+        if (!ncNumeracion && !porAnulacion) {
             const nc = { ...original } as IComprobanteAdmin;
             nc.tipo_comprobante = Constants.TIPO_COMPROBANTE.NOTA_CREDITO;
             nc.numeracion_documento_afectado = original.numeracion_comprobante;
@@ -387,7 +437,8 @@ export async function aprobarSolicitud(id: number): Promise<IRespuestaCorreccion
             nuevo.notas = [];
             nuevo.impresion = 0;
             nuevo.enviado = 0;
-            // La nota de despacho no es venta al credito (el credito se restituye con la nota de credito del original)
+            // La nota de despacho no es venta al credito (el credito se restituye con la nota de credito del original, o
+            // con es_credito = 0 en la boleta anulada)
             nuevo.es_credito = esNotaDespacho ? false : !!original.es_credito;
             nuevo.estado_nota_despacho = null;
             nuevo.comprobante_nota_despacho = null;
@@ -398,10 +449,29 @@ export async function aprobarSolicitud(id: number): Promise<IRespuestaCorreccion
             await executeQuery(db(), `UPDATE SolicitudesCorreccion SET nuevo_numeracion = @n WHERE id = @id`,
                 [{ name: 'n', value: nuevoNumeracion, type: sql.NVarChar }, { name: 'id', value: id, type: sql.Int }]);
         }
+        // 3) Boleta anulada sin nota de crédito: se marca la original. Deja de valer como venta (el reporte mensual
+        //    excluye los comprobantes con errors) y es_credito = 0 porque el crédito del cliente lo consume el nuevo
+        //    (igual que en Reemisiones). El facturador la informa a SUNAT con estado 3 desde mañana.
+        if (porAnulacion) {
+            await executeQuery(db(),
+                `BEGIN TRAN;
+                 UPDATE AnulacionesBoleta SET nuevo_numeracion = @n WHERE SolicitudCorreccionId = @id;
+                 UPDATE Comprobantes SET errors = @marca, es_credito = 0 WHERE id = @comprobanteId;
+                 COMMIT;`,
+                [
+                    { name: 'n', value: nuevoNumeracion, type: sql.NVarChar },
+                    { name: 'id', value: id, type: sql.Int },
+                    { name: 'comprobanteId', value: sol.ComprobanteId, type: sql.Int },
+                    { name: 'marca', value: `${Constants.BOLETA_ANULADA_MARCA} modificada sin nota de crédito, reemplazada por ${nuevoNumeracion}; se informa a SUNAT (estado 3) en el resumen de mañana`, type: sql.NVarChar },
+                ]);
+        }
 
         await executeQuery(db(),
             `UPDATE SolicitudesCorreccion SET estado = 'APROBADA', AdministradorId = @admin, fecha_resolucion = GETDATE() WHERE id = @id`,
             [{ name: 'admin', value: adminId, type: sql.Int }, { name: 'id', value: id, type: sql.Int }]);
+        if (porAnulacion) {
+            return { status: true, message: `Corrección aprobada: ${original.numeracion_comprobante} queda anulada (se informa a SUNAT en el resumen de mañana, sin nota de crédito) y se emitió ${nuevoNumeracion}` };
+        }
         return { status: true, message: `Corrección aprobada: ${ncNumeracion} anula ${original.numeracion_comprobante} y se emitió ${nuevoNumeracion}` };
     } catch (error) {
         console.error('Error aprobarSolicitud:', error);

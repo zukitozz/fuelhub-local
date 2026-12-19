@@ -79,4 +79,6 @@ export interface IRespuestaCorreccion {
     soloNotaDespacho?: boolean;
     // Fecha de emision del comprobante original (AAAA-MM-DD)
     fechaEmision?: string;
+    // Solo administrador: boleta de hoy (antes de la hora limite) que se modifica sin nota de credito; queda anulada
+    sinNotaCredito?: boolean;
 }
