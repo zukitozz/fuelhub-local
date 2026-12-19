@@ -29,9 +29,9 @@ export const esPlacaValida = (valor: string | null | undefined): boolean => {
 export const esPlacaOpcionalValida = (valor: string | null | undefined): boolean =>
     normalizarPlaca(valor) === '' || esPlacaValida(valor);
 
-/** Solo para mostrar: agrega el guion ("ABC123" -> "ABC-123", "1234AB" -> "1234-AB"). Se guarda sin guion. */
+/** Solo para mostrar: agrega el guion ("ABC123" -> "ABC-123", "1234AB" -> "1234-AB", "12345A" -> "12345-A"). Se guarda sin guion. */
 export const formatearPlaca = (valor: string | null | undefined): string => {
     const placa = normalizarPlaca(valor);
-    const corte = /^[0-9]{4}/.test(placa) ? 4 : 3;
+    const corte = /^[0-9]{5}/.test(placa) ? 5 : /^[0-9]{4}/.test(placa) ? 4 : 3;
     return placa.length > corte ? `${placa.slice(0, corte)}-${placa.slice(corte)}` : placa;
 };
