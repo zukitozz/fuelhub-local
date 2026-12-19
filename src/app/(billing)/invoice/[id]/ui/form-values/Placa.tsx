@@ -6,7 +6,7 @@ import { SuggestionPlacaInput } from './SuggestionPlacaInput';
 import { Constants } from '@/utils/constants';
 import { useOrderAbastecimientoStore } from '@/store';
 import { notify } from '@/utils/notify';
-import { esPlacaOpcionalValida, normalizarPlaca, PLACA_LONGITUD_MAXIMA, MENSAJE_PLACA_INVALIDA } from '@/utils/placa';
+import { esPlacaOpcionalValida, formatearPlaca, normalizarPlaca, PLACA_LONGITUD_MAXIMA, MENSAJE_PLACA_INVALIDA } from '@/utils/placa';
 interface Props {
     formValues: IBillingForm;
     setFormValues: (values: IBillingForm) => void;
@@ -23,7 +23,7 @@ export const Placa = ({ formValues, setFormValues, sinBloqueo = false }: Props) 
     const [suggestions, setSuggestions] = useState<IReceptorPlaca[]>([]);
 
     const handleChange = async (event: React.ChangeEvent<HTMLInputElement>) => {
-        //Se guarda sin guion ni espacios y en mayusculas: "abc-123" -> "ABC123"
+        //Se muestra con guion (ABC-123) pero se guarda sin guion ni espacios y en mayusculas: "abc-123" -> "ABC123"
         const value = normalizarPlaca(event.target.value).slice(0, PLACA_LONGITUD_MAXIMA);
         setFormValues({ ...formValues, placa: value });
         if(isBillingBlocked && !sinBloqueo) return;
@@ -73,11 +73,11 @@ export const Placa = ({ formValues, setFormValues, sinBloqueo = false }: Props) 
                 className="px-5 py-2 border border-gray-300 bg-gray-200 focus:bg-white rounded w-full transition-all outline-none"
                 type="text"
                 name="placa"
-                value={ formValues.placa }
+                value={ formatearPlaca(formValues.placa) }
                 onChange={ handleChange }
                 onKeyDown={ handleKeyDown }
                 disabled={disabled && !sinBloqueo}
-                placeholder="ABC123"
+                placeholder="ABC-123"
             />
             {placaInvalida && formValues.placa.length >= PLACA_LONGITUD_MAXIMA && (
                 <p className="text-xs text-red-600 mt-1">{MENSAJE_PLACA_INVALIDA}</p>
