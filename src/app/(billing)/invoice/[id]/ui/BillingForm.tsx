@@ -7,7 +7,8 @@ import { useRouter } from "next/navigation";
 import { getSerieActivaRetroactiva, saveBilling, validatePrevBilling } from "@/actions";
 import { useOrderAbastecimientoStore } from "@/store";
 import { Constants, initialBillingForm, notify, numbersToLetters } from "@/utils";
-import { AvisoCredito, Direccion, FechaEmision, NumeroDocumento, Placa, RazonSocial, TipoComprobanteSelector, TipoPago } from "./form-values";
+import { AvisoCredito, Direccion, FechaEmision, NumeroDocumento, Observacion, Placa, RazonSocial, TipoComprobanteSelector, TipoPago } from "./form-values";
+import { esPlacaOpcionalValida, MENSAJE_PLACA_INVALIDA, normalizarPlaca } from "@/utils/placa";
 import { Comprobante } from "@/model";
 import { IBillingForm, IComprobanteAdminItem, IOrderItem, IReceptor } from "@/interfaces";
 
@@ -62,12 +63,15 @@ export const BillingForm = ({ orders, subTotal, totalIgv, total }: Props) => {
                 numeroDocumento: primeraNota.Receptor.numero_documento || '',
                 razonSocial: primeraNota.Receptor.razon_social || '',
                 direccion: primeraNota.Receptor.direccion || '',
+                //La descripcion escrita al consolidar las notas se precarga como observacion (editable)
+                observacion: prevValues.observacion || observaciones || '',
                 efectivo: total // Mantiene el total actualizado
             }));
         } else {
             // Si no hay notas, solo aseguramos que el efectivo refleje el total actual
             setFormValues(prevValues => ({ ...prevValues, efectivo: total }));
         }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [total, notas]); // Se gatilla de forma precisa si el total cambia o si seleccionan otra nota
     
 
@@ -158,6 +162,12 @@ export const BillingForm = ({ orders, subTotal, totalIgv, total }: Props) => {
             }
         }    
         
+        //La placa es opcional, pero si se escribe debe tener formato de placa peruana (sin guiones ni palabras)
+        if (!esPlacaOpcionalValida(placa)) {
+            notify({ message: MENSAJE_PLACA_INVALIDA, type: 'error' });
+            return false;
+        }
+
         if(!formValues.razonSocial || formValues.razonSocial.trim() === "0"){
             notify({ message: 'Ingrese la razón social', type: 'error' });
             return false;
@@ -181,13 +191,15 @@ export const BillingForm = ({ orders, subTotal, totalIgv, total }: Props) => {
     }
 
     const procesarComprobante = async () => {
+        const placaVenta = normalizarPlaca(placa);
+        const observacion = (formValues.observacion || '').trim();
         const receptor: IReceptor = {
             id: 0,
             tipo_documento: tipoDocumento,
             numero_documento: numeroDocumento,
             razon_social: razonSocial,
             direccion: direccion,
-            placa: placa
+            placa: placaVenta
         }
         const items:IComprobanteAdminItem[] = [];
         for (const order of orders) {
@@ -229,9 +241,9 @@ export const BillingForm = ({ orders, subTotal, totalIgv, total }: Props) => {
         const monto_letras = numbersToLetters(total);
 
         const comprobante = new Comprobante(
-            receptor, tipoComprobante, subTotal, totalIgv, total, tarjeta==''?0: +tarjeta, efectivo==''?0: +efectivo, yape==''?0: +yape, ruc, UsuarioId, items, placa,
+            receptor, tipoComprobante, subTotal, totalIgv, total, tarjeta==''?0: +tarjeta, efectivo==''?0: +efectivo, yape==''?0: +yape, ruc, UsuarioId, items, placaVenta,
             fecha_abastecimiento, tiempo_abastecimiento, IslaId, id_abastecimiento, pistola, codigo_producto, cantidad, inicio_medidor, fin_medidor, monto_letras, arr_notas,
-            0, "", notas.length > 0 ? observaciones : "", formValues.fechaEmision || null
+            0, "", observacion, formValues.fechaEmision || null
         )
 
         // Venta al credito: no se cobra en el turno (el servidor valida el credito y deja los pagos en 0)
@@ -268,6 +280,7 @@ export const BillingForm = ({ orders, subTotal, totalIgv, total }: Props) => {
                     <Placa formValues={formValues} setFormValues={setFormValues}/>
                     <RazonSocial formValues={formValues} setFormValues={setFormValues}/>
                     <Direccion formValues={formValues} setFormValues={setFormValues}/>
+                    <Observacion formValues={formValues} setFormValues={setFormValues}/>
                     <AvisoCredito formValues={formValues} setFormValues={setFormValues} total={total}/>
                     <FechaEmision formValues={formValues} setFormValues={setFormValues} permiteRetroactiva={permiteFechaRetroactiva} />
                     <TipoPago total={total} formValues={formValues} setFormValues={setFormValues} />

@@ -1,4 +1,5 @@
 import { boletaRequiereDni, MENSAJE_BOLETA_SIN_DNI } from './autoboleteo';
+import { esPlacaOpcionalValida, MENSAJE_PLACA_INVALIDA, normalizarPlaca } from './placa';
 import { esClientesVarios, RAZON_SOCIAL_CLIENTES_VARIOS } from './clientes-varios';
 import { ICierreTurnoDetalle, ICierreTurnoSoles, IComprobanteAdmin, ICierreTurnoResponse, ICompraForm, IDbResponse, IEditarCierreTurno, IProduct, IProductoStoreResponse, ISerie } from '@/interfaces';
 import sql, { ConnectionPool, ISqlTypeFactoryWithLength, ISqlTypeFactoryWithNoParams, Transaction } from 'mssql';
@@ -58,6 +59,14 @@ import { toLocaleStorage } from './formats';
     // la fecha de esa factura), asi que no exige que la serie permita fecha retroactiva. Nunca puede ser posterior a hoy.
     export async function saveBillingTransaction(comprobante: IComprobanteAdmin, opciones: { omitirStock?: boolean; esCorreccion?: boolean; esReemision?: boolean; fechaEmisionFija?: boolean } = {}): Promise<IComprobanteAdmin> {
         config.database = process.env.DB_DATABASE_AUXILIAR||"";
+        //La placa se guarda sin guion ni espacios. En ventas nuevas se exige formato de placa peruana;
+        //correcciones y reemisiones conservan la del original, pero no se asocia al cliente si es invalida.
+        if (comprobante.placa) comprobante.placa = normalizarPlaca(comprobante.placa);
+        if (comprobante.Receptor?.placa) comprobante.Receptor.placa = normalizarPlaca(comprobante.Receptor.placa);
+        if (!esPlacaOpcionalValida(comprobante.Receptor?.placa)) {
+            if (!opciones.esCorreccion && !opciones.esReemision) throw new Error(MENSAJE_PLACA_INVALIDA);
+            comprobante.Receptor.placa = '';
+        }
         try {
             const { 
                 tipo_comprobante, fecha_emision, tipo_moneda, tipo_operacion, tipo_nota,

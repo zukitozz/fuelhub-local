@@ -12,6 +12,7 @@ export const initialBillingForm: IBillingForm = {
     tarjeta: 0,
     yape: 0,
     fechaEmision: "",
+    observacion: "",
 }
 
 export const initialProductForm: IProduct = {
