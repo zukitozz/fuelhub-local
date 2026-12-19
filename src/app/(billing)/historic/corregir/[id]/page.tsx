@@ -64,7 +64,9 @@ export default async function CorregirComprobantePage({ params }: Readonly<Props
                 <div className="border-4 border-amber-500 rounded-xl shadow-xl overflow-hidden bg-white">
                     <div className="bg-amber-500 text-white font-bold text-center py-2 px-4 tracking-wide">
                         {esAdmin
-                            ? 'MODO CORRECCIÓN · Al confirmar se emite la nota de crédito y el comprobante nuevo'
+                            ? (verificacion.sinNotaCredito
+                                ? 'MODO CORRECCIÓN · Al confirmar la boleta queda anulada (sin nota de crédito) y se emite el comprobante nuevo'
+                                : 'MODO CORRECCIÓN · Al confirmar se emite la nota de crédito y el comprobante nuevo')
                             : 'MODO CORRECCIÓN · Esta opción no emite el comprobante: envía una solicitud al administrador'}
                     </div>
                     <div className="p-7">
@@ -76,6 +78,7 @@ export default async function CorregirComprobantePage({ params }: Readonly<Props
                             modoAdmin={esAdmin}
                             fechaEmision={verificacion.fechaEmision}
                             soloNotaDespacho={esAdmin && !!verificacion.soloNotaDespacho}
+                            sinNotaCredito={esAdmin && !!verificacion.sinNotaCredito}
                         />
                     </div>
                 </div>
