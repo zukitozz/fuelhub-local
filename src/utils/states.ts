@@ -27,7 +27,8 @@ export const initialProductForm: IProduct = {
     color: "",
     estado: 0,
     img: "",
-    tipo: "VENTA_ISLA"
+    tipo: "VENTA_ISLA",
+    codigo_sunat: ""
 }
 
 export const initialGastoForm: IGastos = {

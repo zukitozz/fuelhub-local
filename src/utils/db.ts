@@ -396,9 +396,12 @@ import { toLocaleStorage } from './formats';
                         itemRequest.input('placa', sql.NVarChar, item.placa ? String(item.placa).trim().slice(0, 20) : null);
                         await itemRequest.query(`INSERT INTO Items (
                                 ComprobanteId, cantidad, valor_unitario, precio_unitario, igv, descripcion,
-                                codigo_producto, medida, valor_venta, precio_venta, valor, precio, igv_venta, codigo, cantidad_venta, placa
+                                codigo_producto, medida, valor_venta, precio_venta, valor, precio, igv_venta, codigo, cantidad_venta, placa,
+                                codigo_sunat
                             ) VALUES (@ComprobanteId, @cantidad, @valor_unitario, @precio_unitario, @igv, @descripcion,
-                                @codigo_producto, @medida, @valor_venta, @precio_venta, @valor, @precio, @igv_venta, @codigo, @cantidad_venta, @placa
+                                @codigo_producto, @medida, @valor_venta, @precio_venta, @valor, @precio, @igv_venta, @codigo, @cantidad_venta, @placa,
+                                --Copia del codigo de producto SUNAT vigente al emitir: el facturador lo envia por item
+                                (SELECT TOP 1 p.codigo_sunat FROM Productos p WHERE p.codigo = @codigo_producto)
                             );`);
                         //Descontar stock de productos de tienda (no gestiona el stock de los
                         //combustibles despachados por pistola, su inventario real es el tanque)
@@ -820,7 +823,7 @@ import { toLocaleStorage } from './formats';
         }
     }    
 
-    export async function saveProductoTransaction({ id, medida, nombre, descripcion, precio, img, tipo, codigosBarras }: IProduct): Promise<IProductoStoreResponse> {
+    export async function saveProductoTransaction({ id, medida, nombre, descripcion, precio, img, tipo, codigosBarras, codigo_sunat }: IProduct): Promise<IProductoStoreResponse> {
     let message = `Ocurrió un error al registrar producto`;
     config.database = process.env.DB_DATABASE_AUXILIAR || "";
     let result: sql.IResult<any>;
@@ -843,17 +846,23 @@ import { toLocaleStorage } from './formats';
         // Si el img viene undefined o null, asegúrate de enviar null a la DB
         sqlRequest.input('img', sql.NVarChar, img || null); 
         sqlRequest.input('tipo', sql.NVarChar, tipo);
+        // Codigo de producto SUNAT (UNSPSC): 8 digitos o vacio (se guarda NULL)
+        const codigoSunat = (codigo_sunat || '').trim();
+        if (codigoSunat && !/^\d{8}$/.test(codigoSunat)) {
+            throw new Error('El código de producto SUNAT debe tener 8 dígitos');
+        }
+        sqlRequest.input('codigo_sunat', sql.NVarChar, codigoSunat || null);
 
         if (id && id !== 0) { // Validamos que exista un ID real de actualización
             sqlRequest.input('id', sql.Int, id); // Cambiado a sql.Int (los IDs suelen ser enteros, no Float)
             productoId = id;
-            query = `UPDATE Productos set nombre = @nombre, descripcion = @descripcion, medida = @medida, precio = @precio, valor = @valor, img = @img, tipo = @tipo where id = @id`;
+            query = `UPDATE Productos set nombre = @nombre, descripcion = @descripcion, medida = @medida, precio = @precio, valor = @valor, img = @img, tipo = @tipo, codigo_sunat = @codigo_sunat where id = @id`;
             await sqlRequest.query(query);
         } else {
             // SOLUCIÓN: Agregamos OUTPUT INSERTED.id para poder leer el ID generado
-            query = `INSERT into Productos (nombre, descripcion, medida, precio, valor, img, tipo) 
+            query = `INSERT into Productos (nombre, descripcion, medida, precio, valor, img, tipo, codigo_sunat) 
                      OUTPUT INSERTED.id 
-                     values (@nombre, @descripcion, @medida, @precio, @valor, @img, @tipo)`;
+                     values (@nombre, @descripcion, @medida, @precio, @valor, @img, @tipo, @codigo_sunat)`;
             
             result = await sqlRequest.query(query);
             // Ahora sí el recordset tendrá la propiedad id disponible

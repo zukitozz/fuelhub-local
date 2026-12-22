@@ -61,7 +61,7 @@ export async function getProducto(id: number): Promise<IProduct|undefined> {
         process.env.DB_DATABASE_AUXILIAR||"",
         `
         SELECT
-            id,nombre,descripcion,imagenes,stock,codigo,medida,precio,valor,estado,color,img, tipo
+            id,nombre,descripcion,imagenes,stock,codigo,medida,precio,valor,estado,color,img, tipo, codigo_sunat
         FROM Productos
         WHERE
             id = ${id}`
