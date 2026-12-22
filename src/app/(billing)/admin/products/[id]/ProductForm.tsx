@@ -20,6 +20,13 @@ const medidas = [
   { id: "LTR", value: "Litros" }
 ];
 
+// Codigos de producto SUNAT (UNSPSC) de los combustibles; los de market se escriben a mano
+const codigosSunat = [
+  { id: "15101505", value: "Diésel" },
+  { id: "15101506", value: "Gasolina / Gasohol" },
+  { id: "15111510", value: "GLP (gas licuado de petróleo)" }
+];
+
 const tipos = [
   { id: "VENTA_ISLA", value: "Isla y Administradores" },
   { id: "VENTA_TOTAL", value: "Solo Administradores" }
@@ -87,6 +94,8 @@ export const ProductForm = ({ product }: Props) => {
         if (isUploadingImage) return alert('Por favor, espera a que termine de cargarse la imagen.');
         if (formValues.nombre.trim().length < 2) return alert('Nombre no válido');
         if (formValues.precio <= 0) return alert('El precio debe ser mayor a 0');
+        const codigoSunat = (formValues.codigo_sunat || '').trim();
+        if (codigoSunat && !/^\d{8}$/.test(codigoSunat)) return alert('El código de producto SUNAT debe tener 8 dígitos');
 
         setIsLoading(true);
 
@@ -199,6 +208,28 @@ return (
                   <option key={item.id} value={item.id}>{item.value}</option>
                 ))}
               </select>
+            </div>
+
+            <div className='flex flex-col'>
+              <label className="font-semibold mb-1" htmlFor="codigo_sunat">Código de producto SUNAT</label>
+              <input
+                id="codigo_sunat"
+                name="codigo_sunat"
+                type="text"
+                inputMode="numeric"
+                maxLength={8}
+                list="codigos-sunat"
+                placeholder="8 dígitos (UNSPSC)"
+                className="px-5 py-2 border bg-white rounded shadow-sm focus:outline-blue-500"
+                value={formValues.codigo_sunat || ''}
+                disabled={isUploadingImage}
+                onChange={onInputChange}
+              />
+              <datalist id="codigos-sunat">
+                {codigosSunat.map(item => (
+                  <option key={item.id} value={item.id}>{item.value}</option>
+                ))}
+              </datalist>
             </div>
 
             <UploadButton
