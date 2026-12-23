@@ -12,6 +12,10 @@ type Resultado = { ok: boolean; mensaje: string };
 const DESCRIPCION_FILTRO_CLIENTE = 'Usuario o contraseña incorrectos';
 const textoError = (errors: string) =>
     errors.startsWith(DESCRIPCION_FILTRO_CLIENTE) ? errors : `${DESCRIPCION_FILTRO_CLIENTE} | ${errors}`;
+const tieneError = (f: IReemisionPrevia) => !!f.errors && f.errors !== 'null';
+// Sin enviar y sin error guardado: la descripcion va en el estado, para que tambien salga en el filtro
+const textoEstado = (f: IReemisionPrevia) =>
+    f.enviado ? 'Enviada' : tieneError(f) ? 'Sin enviar' : `${DESCRIPCION_FILTRO_CLIENTE} | Sin enviar`;
 
 export const ReemisionPanel = () => {
     const [texto, setTexto] = useState('');
@@ -167,8 +171,8 @@ export const ReemisionPanel = () => {
                                             <td className="px-3 py-2">{f.numero_documento ? `${f.numero_documento} ${f.razon_social || ''}` : ''}</td>
                                             <td className="px-3 py-2 whitespace-nowrap">{f.total != null ? `S/ ${Number(f.total).toFixed(2)}` : ''}</td>
                                             <td className="px-3 py-2 text-xs">
-                                                {f.ComprobanteId ? (f.enviado ? 'Enviada' : 'Sin enviar') : ''}
-                                                {f.errors && f.errors !== 'null' && <div className="text-red-700">{textoError(f.errors)}</div>}
+                                                {f.ComprobanteId ? textoEstado(f) : ''}
+                                                {tieneError(f) && f.errors && <div className="text-red-700">{textoError(f.errors)}</div>}
                                                 {f.aviso && <div className="text-amber-700">{f.aviso}</div>}
                                             </td>
                                             <td className="px-3 py-2 text-xs">
