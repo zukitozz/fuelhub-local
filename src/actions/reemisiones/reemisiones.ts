@@ -26,11 +26,8 @@ const conValor = (v?: string | null) => !!v && v !== 'null' && v.trim() !== '';
 
 // Texto que queda en errors de la original. El reporte mensual no depende de el (usa la tabla Reemisiones),
 // pero sirve para verla de un vistazo en el historico y para que nadie la vuelva a enviar.
-// Empieza con DESCRIPCION_FILTRO_CLIENTE porque el cliente filtra sus facturas erroneas en Excel con esa descripcion:
-// es solo una referencia, el motivo real va a continuacion.
-const DESCRIPCION_FILTRO_CLIENTE = 'Usuario o contraseña incorrectos';
 const marcaOriginal = (motivo: MotivoReemision, nuevo: string) =>
-    `${DESCRIPCION_FILTRO_CLIENTE} | ${motivo === 'RECHAZADA_FUERA_DE_FECHA' ? 'RECHAZADO SUNAT: Presentacion fuera de fecha' : 'NO ENVIADA A SUNAT EN PLAZO'} | reemitida en ${nuevo}`;
+    `${motivo === 'RECHAZADA_FUERA_DE_FECHA' ? 'RECHAZADO SUNAT: Presentacion fuera de fecha' : 'NO ENVIADA A SUNAT EN PLAZO'} | reemitida en ${nuevo}`;
 
 const normalizaNumeraciones = (texto: string): string[] => {
     const vistas = new Set<string>();

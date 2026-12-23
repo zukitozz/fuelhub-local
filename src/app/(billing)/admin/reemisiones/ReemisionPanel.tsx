@@ -7,6 +7,12 @@ import { notify } from "@/utils";
 // Resultado de reemitir una fila en esta sesion de la pantalla
 type Resultado = { ok: boolean; mensaje: string };
 
+// Solo para esta tabla: el cliente filtra sus facturas erroneas en Excel con esta descripcion. Es una referencia,
+// el error real va a continuacion y lo guardado en la base no cambia.
+const DESCRIPCION_FILTRO_CLIENTE = 'Usuario o contraseña incorrectos';
+const textoError = (errors: string) =>
+    errors.startsWith(DESCRIPCION_FILTRO_CLIENTE) ? errors : `${DESCRIPCION_FILTRO_CLIENTE} | ${errors}`;
+
 export const ReemisionPanel = () => {
     const [texto, setTexto] = useState('');
     const [motivo, setMotivo] = useState<MotivoReemision>('RECHAZADA_FUERA_DE_FECHA');
@@ -162,7 +168,7 @@ export const ReemisionPanel = () => {
                                             <td className="px-3 py-2 whitespace-nowrap">{f.total != null ? `S/ ${Number(f.total).toFixed(2)}` : ''}</td>
                                             <td className="px-3 py-2 text-xs">
                                                 {f.ComprobanteId ? (f.enviado ? 'Enviada' : 'Sin enviar') : ''}
-                                                {f.errors && f.errors !== 'null' && <div className="text-red-700">{f.errors}</div>}
+                                                {f.errors && f.errors !== 'null' && <div className="text-red-700">{textoError(f.errors)}</div>}
                                                 {f.aviso && <div className="text-amber-700">{f.aviso}</div>}
                                             </td>
                                             <td className="px-3 py-2 text-xs">
