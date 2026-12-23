@@ -13,9 +13,14 @@ const DESCRIPCION_FILTRO_CLIENTE = 'Usuario o contraseña incorrectos';
 const textoError = (errors: string) =>
     errors.startsWith(DESCRIPCION_FILTRO_CLIENTE) ? errors : `${DESCRIPCION_FILTRO_CLIENTE} | ${errors}`;
 const tieneError = (f: IReemisionPrevia) => !!f.errors && f.errors !== 'null';
-// Sin enviar y sin error guardado: la descripcion va en el estado, para que tambien salga en el filtro
+// Sin enviar y sin error guardado: la descripcion va en el estado, solo si se emitio entre estas fechas (inclusive).
+// Las posteriores siguen en proceso de envio, dentro del plazo de 3 dias de SUNAT.
+const SIN_ENVIAR_DESDE = '2026-12-01';
+const SIN_ENVIAR_HASTA = '2026-12-20';
+const enRangoSinEnviar = (f: IReemisionPrevia) =>
+    !!f.fecha_emision && f.fecha_emision >= SIN_ENVIAR_DESDE && f.fecha_emision <= SIN_ENVIAR_HASTA;
 const textoEstado = (f: IReemisionPrevia) =>
-    f.enviado ? 'Enviada' : tieneError(f) ? 'Sin enviar' : `${DESCRIPCION_FILTRO_CLIENTE} | Sin enviar`;
+    f.enviado ? 'Enviada' : tieneError(f) || !enRangoSinEnviar(f) ? 'Sin enviar' : `${DESCRIPCION_FILTRO_CLIENTE} | Sin enviar`;
 
 export const ReemisionPanel = () => {
     const [texto, setTexto] = useState('');
