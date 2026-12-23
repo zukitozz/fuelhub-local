@@ -120,6 +120,7 @@ export const ReporteComprobantes = () => {
                 pago_efectivo: item.pago_efectivo,
                 pago_tarjeta: item.pago_tarjeta,
                 pago_yape: item.pago_yape,
+                reemitida: item.reemitida_en ? `REEMITIDA EN ${item.reemitida_en}` : '',
             }));
             const worksheet = XLSX.utils.json_to_sheet(filas);
             const workbook = XLSX.utils.book_new();
@@ -283,7 +284,12 @@ export const ReporteComprobantes = () => {
                             data.comprobantes.map((item) => (
                                 <tr key={item.id} className="hover:bg-blue-50/50 transition-colors">
                                     <td className="px-4 py-3 truncate text-sm text-gray-600">{toLocaleShow(item.fecha)}</td>
-                                    <td className="px-4 py-3 truncate text-sm font-medium text-gray-900">{item.comprobante}</td>
+                                    <td className="px-4 py-3 truncate text-sm font-medium text-gray-900">
+                                        {item.comprobante}
+                                        {item.reemitida_en && (
+                                            <div className="truncate text-xs font-semibold text-red-700" title={`Reemitida en ${item.reemitida_en}`}>Reemitida en {item.reemitida_en}</div>
+                                        )}
+                                    </td>
                                     <td className="px-4 py-3 truncate text-sm text-gray-600" title={item.receptor}>{item.receptor}</td>
                                     <td className="px-4 py-3 truncate text-sm text-gray-600" title={item.placa || ''}>{item.placa || '-'}</td>
                                     <td className="px-4 py-3 truncate text-sm text-gray-600">{item.isla || '-'}</td>

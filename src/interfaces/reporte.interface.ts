@@ -112,6 +112,8 @@ export interface IReporteComprobantes {
     pago_efectivo: number;
     pago_tarjeta: number;
     pago_yape: number;
+    // Numero de la factura que reemplaza a esta si fue reemitida (sale con montos en 0); null en el resto
+    reemitida_en: string | null;
     // Datos del despacho en el surtidor: hora de inicio y fin, lectura del totalizador y
     // pistola. Llegan como texto ya formateado desde el SQL.
     pistola: number | null;

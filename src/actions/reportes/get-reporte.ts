@@ -89,14 +89,19 @@ export async function obtieneReporteCierreDiarioDetallado(fecha: string): Promis
     return { detalle, conteos, facturasDespacho };
 }
 
+// La tabla Reemisiones (docs/sql/reemisiones.sql) puede no existir aun en una estacion: sin ella los reportes salen como antes
+async function existeTablaReemisiones(db: string): Promise<boolean> {
+    return (await executeQuery<{ existe: number }[]>(db,
+        `select case when OBJECT_ID('dbo.Reemisiones', 'U') is null then 0 else 1 end as existe`))?.[0]?.existe === 1;
+}
+
 export async function obtieneReporteDeclaracionMensual(fecha: string): Promise<IReporteDeclaracionMensual[]> {
     const split_fecha = fecha.split("-");
     const db = process.env.DB_DATABASE_AUXILIAR||"";
     //Facturas reemitidas (docs/sql/reemisiones.sql): la original no aceptada por SUNAT sale con estado y montos en 0,
     //y la nueva con el numero de la original en "reemplazo", asi el total del mes no se duplica. Si la tabla aun no
     //existe en la estacion, el reporte sale como antes.
-    const existeReemisiones = (await executeQuery<{ existe: number }[]>(db,
-        `select case when OBJECT_ID('dbo.Reemisiones', 'U') is null then 0 else 1 end as existe`))?.[0]?.existe === 1;
+    const existeReemisiones = await existeTablaReemisiones(db);
     //signo: -1 nota de credito, 0 factura original reemitida (no vale para SUNAT), 1 el resto
     const signo = existeReemisiones
         ? `(case when ro.id is not null then 0 when tipo_comprobante = '07' then -1 else 1 end)`
@@ -220,24 +225,33 @@ function construyeWhereComprobantes({ boletas, factura, notasCredito, notasDespa
     return where;
 }
 
+// Factura original ya reemitida: la reemplaza la nueva, asi que sale en 0 (y marcada con reemitida_en) para no sumar la
+// venta dos veces. Solo al mostrar: los montos guardados y los cierres no cambian.
+const JOIN_REEMITIDA = `left join Reemisiones ro on ro.ComprobanteId = c.id and ro.estado = 'EMITIDA'`;
+const ceroSiReemitida = (existeReemisiones: boolean, valor: string) =>
+    existeReemisiones ? `(case when ro.id is not null then 0 else ${valor} end)` : valor;
+
 // Reutilizado por obtieneReporteComprobantes (paginado) y obtieneReporteComprobantesExport
 // (todos los registros, sin paginar, para el Excel).
-const SELECT_COMPROBANTES = `
+const selectComprobantes = (existeReemisiones: boolean) => `
     c.id as id, numeracion_comprobante as comprobante, c.fecha_hora as fecha, fecha_abastecimiento as fechahora, r.numero_documento, r.razon_social as receptor, c.placa, c.dec_combustible,
     ISNULL(STUFF((
         select ', ' + i.descripcion
         from Items i where i.ComprobanteId = c.id
         for xml path(''), type).value('.', 'nvarchar(max)'), 1, 2, ''), '') as productos,
-    c.total  as total, u.nombre as usuario, c.url,
+    ${ceroSiReemitida(existeReemisiones, 'c.total')} as total, u.nombre as usuario, c.url,
     --En ventas de combustible la cantidad y el precio salen del despacho (volumen de la
     --cabecera y el item que calza con codigo_combustible). En ventas sin combustible
     --(market) esos campos vienen vacios, asi que se toman de los items: la cantidad es la
     --suma y el precio solo se muestra si todos los items valen lo mismo, para no inventar
     --un promedio cuando el comprobante lleva productos distintos.
-    CASE when c.volumen > 0 then c.volumen else ISNULL(it.cantidad, 0) END as cantidad,
+    ${ceroSiReemitida(existeReemisiones, 'CASE when c.volumen > 0 then c.volumen else ISNULL(it.cantidad, 0) END')} as cantidad,
     isla.nombre as isla,
     ISNULL(fp.precio_unitario, CASE when it.precio_min = it.precio_max then it.precio_min END) as precio_producto,
-    ISNULL(c.pago_efectivo, 0) as pago_efectivo, ISNULL(c.pago_tarjeta, 0) as pago_tarjeta, ISNULL(c.pago_yape, 0) as pago_yape,
+    ${ceroSiReemitida(existeReemisiones, 'ISNULL(c.pago_efectivo, 0)')} as pago_efectivo,
+    ${ceroSiReemitida(existeReemisiones, 'ISNULL(c.pago_tarjeta, 0)')} as pago_tarjeta,
+    ${ceroSiReemitida(existeReemisiones, 'ISNULL(c.pago_yape, 0)')} as pago_yape,
+    ${existeReemisiones ? 'ro.nuevo_numeracion' : 'cast(null as nvarchar(20))'} as reemitida_en,
     c.pistola,
     --Las fechas son datetimeoffset guardadas como hora local con offset +00:00: se
     --convierten a texto en el SQL para que el Excel muestre la misma hora que la pantalla
@@ -249,11 +263,12 @@ const SELECT_COMPROBANTES = `
     CONVERT(varchar(8), c.fecha_hora, 108) as hora_emision,
     c.inicio_medidor, c.fin_medidor
 `;
-const FROM_COMPROBANTES = `
+const fromComprobantes = (existeReemisiones: boolean) => `
     from Comprobantes c
     inner join Receptores r on c.ReceptorId = r.id
     inner join Usuarios u on c.UsuarioId = u.id
     left join Islas isla on c.IslaId = isla.id
+    ${existeReemisiones ? JOIN_REEMITIDA : ''}
     outer apply (
         select TOP 1 CAST(i.precio_unitario as float) as precio_unitario
         from Items i
@@ -272,16 +287,19 @@ export async function obtieneReporteComprobantes({ page, perPage, ...filtros }: 
     const where = construyeWhereComprobantes(filtros);
     const db = process.env.DB_DATABASE_AUXILIAR||"";
 
+    const existeReemisiones = await existeTablaReemisiones(db);
+
     //Mismo WHERE que la consulta principal pero sin traer columnas de mas: sirve para
     //saber cuantas paginas hay y los totales (general y por tipo de pago) de TODOS los
     //registros filtrados, no solo los de la pagina actual.
     const totalResult = await executeQuery<{ total: number, totalGeneral: number, totalEfectivo: number, totalTarjeta: number, totalYape: number }[]>(db, `
-        select COUNT(*) as total, ISNULL(SUM(c.total), 0) as totalGeneral,
-        ISNULL(SUM(c.pago_efectivo), 0) as totalEfectivo,
-        ISNULL(SUM(c.pago_tarjeta), 0) as totalTarjeta,
-        ISNULL(SUM(c.pago_yape), 0) as totalYape
+        select COUNT(*) as total, ISNULL(SUM(${ceroSiReemitida(existeReemisiones, 'c.total')}), 0) as totalGeneral,
+        ISNULL(SUM(${ceroSiReemitida(existeReemisiones, 'c.pago_efectivo')}), 0) as totalEfectivo,
+        ISNULL(SUM(${ceroSiReemitida(existeReemisiones, 'c.pago_tarjeta')}), 0) as totalTarjeta,
+        ISNULL(SUM(${ceroSiReemitida(existeReemisiones, 'c.pago_yape')}), 0) as totalYape
         from Comprobantes c
         inner join Receptores r on c.ReceptorId = r.id
+        ${existeReemisiones ? JOIN_REEMITIDA : ''}
         ${where}
     `);
     const total = totalResult[0]?.total || 0;
@@ -307,8 +325,8 @@ export async function obtieneReporteComprobantes({ page, perPage, ...filtros }: 
     //del codigo (getGastos/getDepositos) y porque el server es SQL Server 2012.
     const query = `
         select * from (
-            select ${SELECT_COMPROBANTES}, ROW_NUMBER() OVER (ORDER BY c.id DESC) AS RowNum
-            ${FROM_COMPROBANTES}
+            select ${selectComprobantes(existeReemisiones)}, ROW_NUMBER() OVER (ORDER BY c.id DESC) AS RowNum
+            ${fromComprobantes(existeReemisiones)}
             ${where}
         ) Result
         where RowNum between ${start} and ${end}
@@ -325,9 +343,11 @@ export async function obtieneReporteComprobantesExport(filtros: IFiltrosReporteC
     const where = construyeWhereComprobantes(filtros);
     const db = process.env.DB_DATABASE_AUXILIAR||"";
 
+    const existeReemisiones = await existeTablaReemisiones(db);
+
     const query = `
-        select ${SELECT_COMPROBANTES}
-        ${FROM_COMPROBANTES}
+        select ${selectComprobantes(existeReemisiones)}
+        ${fromComprobantes(existeReemisiones)}
         ${where}
         order by c.id desc
         `;
