@@ -55,6 +55,8 @@ export const Constants = {
     // Hasta esta hora de Lima una boleta emitida hoy se puede modificar sin nota de credito (el resumen diario
     // de boletas sale a las 00:10; se deja una hora de margen).
     HORA_LIMITE_ANULACION_BOLETA: '23:10',
+    // Meses calendario (hora de Lima) hacia atras en que un administrador puede modificar un comprobante emitido
+    MESES_MAX_MODIFICAR_ADMIN: 4,
     // Comprobantes dados de baja a mano (p. ej. los anteriores a la migracion a facturador-api):
     // su errors empieza con este texto. Nunca llegaron a SUNAT y no hay nada que corregir.
     COMPROBANTE_EXCLUIDO_MARCA: 'EXCLUIDO',    
