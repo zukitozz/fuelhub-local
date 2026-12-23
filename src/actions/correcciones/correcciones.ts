@@ -15,10 +15,8 @@ import { IComprobanteAdmin, ICorreccionInput, IRespuestaCorreccion, IResumenSoli
 const db = () => process.env.DB_DATABASE_AUXILIAR || "";
 const esAdmin = (rol?: string) => rol === Constants.ROL.ADMIN_ROLE;
 
-// Tope para que un administrador modifique un comprobante emitido: dias atras desde hoy (inclusive)
-const DIAS_MAX_ADMIN = 15;
-// Si el comprobante nuevo es una nota de despacho (no se envia a SUNAT y conserva la fecha de la factura), el tope es mayor
-const MESES_MAX_NOTA_DESPACHO = 2;
+// Tope para que un administrador modifique un comprobante emitido: meses calendario atras desde hoy (inclusive)
+const MESES_MAX_ADMIN = Constants.MESES_MAX_MODIFICAR_ADMIN;
 
 // El celular es obligatorio al rectificar: al menos 9 digitos (formato peruano), sin importar espacios o guiones
 const celularValido = (celular?: string) => (celular || '').replace(/\D/g, '').length >= 9;
@@ -31,8 +29,6 @@ interface IElegibilidad {
     numeracion: string;
     islaId: number;
     solicitudId: number | null;
-    // Solo administrador: el comprobante supera DIAS_MAX_ADMIN dias y unicamente se puede convertir en nota de despacho
-    soloNotaDespacho?: boolean;
     // Fecha de emision del comprobante original (AAAA-MM-DD)
     fechaEmision?: string;
 }
@@ -40,10 +36,9 @@ interface IElegibilidad {
 // Reglas para que un grifero pueda corregir un comprobante: es de su isla, todavía no tiene
 // cierre de turno, es una factura o boleta ya aceptada, no tiene nota de crédito ni una solicitud previa.
 // El administrador (admin=true) modifica directamente, sin solicitud del grifero: de cualquier isla, con o sin
-// turno cerrado, pero solo comprobantes emitidos en los ultimos DIAS_MAX_ADMIN dias; si el comprobante nuevo sera una nota de
-// despacho (aNotaDespacho=true) el tope es de MESES_MAX_NOTA_DESPACHO meses. Sin aNotaDespacho=true y con admin=true, se valida
-// la ventana amplia (la pantalla decide despues que opciones ofrecer segun soloNotaDespacho).
-async function validarElegibilidad(comprobanteId: number, islaSesion: number, admin = false, aNotaDespacho: boolean | 'ventana' = false): Promise<IElegibilidad> {
+// turno cerrado, pero solo comprobantes emitidos en los ultimos MESES_MAX_ADMIN meses (sea factura, boleta o nota de
+// despacho el comprobante nuevo).
+async function validarElegibilidad(comprobanteId: number, islaSesion: number, admin = false): Promise<IElegibilidad> {
     const no = (message: string): IElegibilidad => ({ ok: false, message, total: 0, numeracion: '', islaId: 0, solicitudId: null });
     if (!Number.isInteger(comprobanteId) || comprobanteId <= 0) return no('Comprobante no válido');
     if (!admin && !islaSesion) return no('Tu usuario no tiene una isla asignada');
@@ -55,7 +50,7 @@ async function validarElegibilidad(comprobanteId: number, islaSesion: number, ad
                 (SELECT TOP 1 s.id FROM SolicitudesCorreccion s WHERE s.ComprobanteId = c.id) AS solicitud_id,
                 (SELECT TOP 1 s.estado FROM SolicitudesCorreccion s WHERE s.ComprobanteId = c.id) AS solicitud_estado,
                 DATEDIFF(day, c.fecha_emision, CAST(DATEADD(hour, -5, GETUTCDATE()) AS date)) AS dias,
-                CASE WHEN c.fecha_emision >= DATEADD(month, -${MESES_MAX_NOTA_DESPACHO}, CAST(DATEADD(hour, -5, GETUTCDATE()) AS date)) THEN 1 ELSE 0 END AS dentro_meses,
+                CASE WHEN c.fecha_emision >= DATEADD(month, -${MESES_MAX_ADMIN}, CAST(DATEADD(hour, -5, GETUTCDATE()) AS date)) THEN 1 ELSE 0 END AS dentro_meses,
                 CONVERT(varchar(10), c.fecha_emision, 120) AS fecha_emision_iso,
                 (SELECT COUNT(*) FROM Comprobantes nc WHERE nc.tipo_comprobante = '07' AND nc.numeracion_documento_afectado = c.numeracion_comprobante) AS notas_credito
          FROM Comprobantes c WHERE c.id = @id`,
@@ -69,18 +64,11 @@ async function validarElegibilidad(comprobanteId: number, islaSesion: number, ad
     if (admin) {
         if (c.notas_credito > 0) return no('El comprobante ya tiene una nota de crédito');
         if (Number(c.dias) < 0) return no('La fecha de emisión del comprobante es posterior a hoy');
-        const dentroDias = Number(c.dias) <= DIAS_MAX_ADMIN;
-        const dentroMeses = Number(c.dentro_meses) === 1;
-        const exigeMeses = aNotaDespacho !== false;
-        if (exigeMeses ? !dentroMeses : !dentroDias) {
-            return no(aNotaDespacho
-                ? `Solo se pueden modificar comprobantes de los últimos ${MESES_MAX_NOTA_DESPACHO} meses`
-                : `Solo se pueden modificar comprobantes de los últimos ${DIAS_MAX_ADMIN} días (hasta ${MESES_MAX_NOTA_DESPACHO} meses si se convierte en nota de despacho)`);
-        }
+        if (Number(c.dentro_meses) !== 1) return no(`Solo se pueden modificar comprobantes de los últimos ${MESES_MAX_ADMIN} meses`);
         if (c.solicitud_estado === 'PENDIENTE') return no('Este comprobante tiene una corrección pendiente del grifero: apruébala o recházala desde el histórico');
         if (c.solicitud_estado === 'APROBADA') return no('Este comprobante ya fue corregido');
         // RECHAZADA: el administrador si puede corregirlo directamente
-        return { ...ok(), soloNotaDespacho: !dentroDias, fechaEmision: c.fecha_emision_iso };
+        return { ...ok(), fechaEmision: c.fecha_emision_iso };
     }
     if (c.CierreturnoId) return no('El turno de este comprobante ya fue cerrado');
     if (Number(c.IslaId) !== islaSesion) return no('Solo puedes corregir comprobantes de tu isla');
@@ -110,9 +98,9 @@ export async function verificarCorreccion(comprobanteId: number): Promise<IRespu
     const session = await auth();
     if (!session?.user) return { status: false, message: 'Sesión no válida' };
     const admin = esAdmin(session.user.rol);
-    const r = await validarElegibilidad(comprobanteId, Number(session.user.islaId) || 0, admin, admin ? 'ventana' : false);
+    const r = await validarElegibilidad(comprobanteId, Number(session.user.islaId) || 0, admin);
     const sinNotaCredito = r.ok && admin ? await anulableSinNotaCredito(comprobanteId) : false;
-    return { status: r.ok, message: r.message, soloNotaDespacho: r.soloNotaDespacho, fechaEmision: r.fechaEmision, sinNotaCredito };
+    return { status: r.ok, message: r.message, fechaEmision: r.fechaEmision, sinNotaCredito };
 }
 
 export async function crearSolicitudCorreccion(input: ICorreccionInput): Promise<IRespuestaCorreccion> {
@@ -169,7 +157,7 @@ export async function crearSolicitudCorreccion(input: ICorreccionInput): Promise
     }
 }
 
-// El administrador modifica un comprobante emitido (hasta DIAS_MAX_ADMIN dias atras, o MESES_MAX_NOTA_DESPACHO meses si pasa a nota de despacho) sin esperar solicitud del grifero.
+// El administrador modifica un comprobante emitido (hasta MESES_MAX_ADMIN meses atras) sin esperar solicitud del grifero.
 // Reutiliza el flujo de aprobacion (nota de credito + comprobante nuevo): registra la correccion ya a nombre del
 // administrador y la aprueba en el acto. Si algo falla a la mitad, se puede volver a intentar sin repetir la nota de crédito.
 export async function corregirComoAdmin(input: ICorreccionInput): Promise<IRespuestaCorreccion> {
@@ -177,9 +165,9 @@ export async function corregirComoAdmin(input: ICorreccionInput): Promise<IRespu
     if (!esAdmin(session?.user?.rol)) return { status: false, message: 'Solo un administrador puede modificar comprobantes directamente' };
     const adminId = Number(session?.user?.id);
 
-    // El comprobante nuevo puede ser una nota de despacho (queda con la fecha de la factura y hasta 2 meses atras)
+    // El comprobante nuevo puede ser una nota de despacho (queda con la fecha de la factura)
     const aNotaDespacho = !!input.notaDespacho;
-    const elegible = await validarElegibilidad(input.ComprobanteId, 0, true, aNotaDespacho);
+    const elegible = await validarElegibilidad(input.ComprobanteId, 0, true);
     if (!elegible.ok) return { status: false, message: elegible.message };
 
     const numero = (input.numero_documento || '').trim();

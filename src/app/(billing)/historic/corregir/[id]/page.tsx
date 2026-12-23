@@ -18,7 +18,7 @@ const aNumero = (valor: unknown) => Number(valor) || 0;
 export default async function CorregirComprobantePage({ params }: Readonly<Props>) {
     const session = await auth();
     if (!session?.user) redirect('/auth/login');
-    // El administrador modifica directamente (sin solicitud del grifero), hasta 15 dias atras (2 meses si pasa a nota de despacho)
+    // El administrador modifica directamente (sin solicitud del grifero), hasta Constants.MESES_MAX_MODIFICAR_ADMIN meses atras
     const esAdmin = session.user.rol === Constants.ROL.ADMIN_ROLE;
 
     const id = Number(params.id);
@@ -77,7 +77,6 @@ export default async function CorregirComprobantePage({ params }: Readonly<Props
                             inicial={inicial}
                             modoAdmin={esAdmin}
                             fechaEmision={verificacion.fechaEmision}
-                            soloNotaDespacho={esAdmin && !!verificacion.soloNotaDespacho}
                             sinNotaCredito={esAdmin && !!verificacion.sinNotaCredito}
                         />
                     </div>

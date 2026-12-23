@@ -16,19 +16,17 @@ interface Props {
     modoAdmin?: boolean;
     // Fecha de emision del comprobante original (AAAA-MM-DD): la nota de despacho la conserva y no se puede cambiar
     fechaEmision?: string;
-    // El comprobante supera el tope de dias: solo se puede convertir en nota de despacho
-    soloNotaDespacho?: boolean;
     // Boleta de hoy: se anula sin nota de crédito (ver anulableSinNotaCredito en actions/correcciones)
     sinNotaCredito?: boolean;
 }
 
 // El grifero propone los datos correctos (receptor, placa, tipo de pago) y la razón del cambio.
 // No se emite nada: el administrador revisa y aprueba la corrección desde el histórico.
-export const CorreccionForm = ({ comprobanteId, numeracion, total, inicial, modoAdmin = false, fechaEmision = '', soloNotaDespacho = false, sinNotaCredito = false }: Props) => {
+export const CorreccionForm = ({ comprobanteId, numeracion, total, inicial, modoAdmin = false, fechaEmision = '', sinNotaCredito = false }: Props) => {
     const router = useRouter();
     const [formValues, setFormValues] = useState<IBillingForm>(inicial);
     // Solo el administrador puede elegir nota de despacho como comprobante nuevo
-    const [notaDespacho, setNotaDespacho] = useState(modoAdmin && soloNotaDespacho);
+    const [notaDespacho, setNotaDespacho] = useState(false);
     const [celular, setCelular] = useState('');
     const [observaciones, setObservaciones] = useState('');
     const [comentario, setComentario] = useState('');
@@ -133,30 +131,24 @@ export const CorreccionForm = ({ comprobanteId, numeracion, total, inicial, modo
                                     { valor: false, etiqueta: 'Factura o boleta (según el documento)' },
                                     { valor: true, etiqueta: 'Nota de despacho' },
                                 ].map(({ valor, etiqueta }) => {
-                                    const bloqueada = soloNotaDespacho && !valor;
                                     const activa = notaDespacho === valor;
                                     return (
                                         <button
                                             key={etiqueta}
                                             type="button"
-                                            disabled={bloqueada || botonBloqueado}
+                                            disabled={botonBloqueado}
                                             onClick={() => setNotaDespacho(valor)}
                                             className={`px-4 py-2 rounded-md border-2 text-sm font-bold transition-colors ${
                                                 activa
                                                     ? 'border-blue-600 bg-blue-600 text-white shadow-md'
                                                     : 'border-blue-600 bg-white text-blue-700 hover:bg-blue-50'
-                                            } ${bloqueada ? 'opacity-50 cursor-not-allowed' : ''}`}
+                                            }`}
                                         >
                                             {etiqueta}
                                         </button>
                                     );
                                 })}
                             </div>
-                            {soloNotaDespacho && (
-                                <p className="text-xs text-gray-600 mt-1">
-                                    Este comprobante tiene más de 15 días: solo se puede convertir en nota de despacho (hasta 2 meses de antigüedad).
-                                </p>
-                            )}
                             {notaDespacho && (
                                 <div className="mt-2">
                                     <label htmlFor="fecha-nota-despacho">Fecha de emisión de la nota de despacho</label>

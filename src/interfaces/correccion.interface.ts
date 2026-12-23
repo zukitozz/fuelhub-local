@@ -75,8 +75,6 @@ export interface IResumenSolicitudPendiente {
 export interface IRespuestaCorreccion {
     status: boolean;
     message: string;
-    // Solo administrador (verificarCorreccion): el comprobante supera el tope de dias y solo puede pasar a nota de despacho
-    soloNotaDespacho?: boolean;
     // Fecha de emision del comprobante original (AAAA-MM-DD)
     fechaEmision?: string;
     // Solo administrador: boleta de hoy (antes de la hora limite) que se modifica sin nota de credito; queda anulada
