@@ -8,12 +8,6 @@ export interface PropsMiFact {
     hasErrorMiFact: boolean; 
     comprobante: IComprobanteAdmin;
 }
-export interface PropsConsultaRucMiFact {
-    hasErrorMiFact: boolean;
-    messageMiFact: string;
-    razon_social: string | null;
-    direccion: string | null;
-}
 
 interface ResponseMiFact {
     cadena_para_codigo_qr: string;
@@ -134,48 +128,4 @@ export const createOrderApiMiFact = async(comprobante : IComprobanteAdmin): Prom
         }        
     }
     
-}
-
-export const consultaRucMiFact = async (ruc: string): Promise<PropsConsultaRucMiFact> => {
-
-    try {
-        const body = {
-            "TOKEN": `${process.env.NEXT_PUBLIC_CONSULTA_RUC_TOKEN}`,
-            "RUC_RECEPTOR": ruc     
-        }
-
-        const { data } = await posApi.post(`${process.env.NEXT_PUBLIC_CONSULTA_RUC}`, body);
-
-        if(data.aCod_MensajeAPP == "0"){
-            return {
-                hasErrorMiFact: false,
-                messageMiFact: "consultaRucMiFact: " + data.aCod_MensajeAPP,
-                razon_social: data.aRazon_Social,
-                direccion: data.aDireccion_Fiscal
-            }
-        }else{
-            return {
-                hasErrorMiFact: true,
-                messageMiFact: "consultaRucMiFact: " + data.aCod_MensajeAPP,
-                razon_social: null,
-                direccion: null
-            }            
-        }  
-        
-    } catch (error: any) {
-        if ( axios.isAxiosError(error) ) {
-            return {
-                hasErrorMiFact: true,
-                messageMiFact: "createOrderApiMiFact: " + error.response?.data.message,
-                razon_social: null,
-                direccion: null
-            }
-        }
-        return {
-            hasErrorMiFact: true,
-            messageMiFact : 'Error no controlado, hable con el administrador ' + error,
-            razon_social: null,
-            direccion: null
-        }        
-    }
 }

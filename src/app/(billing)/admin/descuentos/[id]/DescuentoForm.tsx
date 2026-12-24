@@ -1,13 +1,13 @@
 "use client";
 import { Title } from "@/components";
-import { saveDescuento, getReceptorByDocumento } from '@/actions';
+import { consultarContribuyente, saveDescuento, getReceptorByDocumento } from '@/actions';
 import { useState } from 'react';
 import { IDescuentoTable, IProduct } from '@/interfaces';
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { IoArrowBack } from "react-icons/io5";
 import { notify } from "@/utils/notify";
-import { consultaRucMiFact } from "@/utils/api-mifact";
+import { mensajeSinDatos, situacionSunat } from "@/utils/contribuyente";
 
 interface Props {
   descuento: IDescuentoTable
@@ -38,15 +38,19 @@ export const DescuentosForm = ({ descuento, productos }: Props) => {
                 notify({message: "Cargando datos del cliente", type:'success'})
                 setFormValues({ ...formValues,  cliente: receptor.razon_social });
             }else{
-                const { hasErrorMiFact, razon_social } = await consultaRucMiFact(formValues.numero_documento);
-                if(!hasErrorMiFact && razon_social){
-                    notify({message: "Cargando datos de SUNAT", type:'success'})
-                    setFormValues({ ...formValues, cliente: razon_social });
+                const documento = formValues.numero_documento;
+                const resultado = await consultarContribuyente(documento).catch(() => ({ tipo: 'no-disponible' as const }));
+                const cliente = resultado.tipo === 'encontrado' ? resultado.contribuyente.razonSocial ?? '' : '';
+                // Se aplica sobre los valores actuales: la consulta puede tardar y el documento pudo cambiar
+                setFormValues(actual => actual.numero_documento === documento ? { ...actual, cliente } : actual);
+                if(resultado.tipo === 'encontrado'){
+                    const { texto, alerta } = situacionSunat(resultado.contribuyente);
+                    notify({message: texto, type: alerta ? 'error' : 'success'});
                 }else{
-                    setFormValues({ ...formValues, cliente: '' });
-                    notify({message: "Cliente no encontrado ingrese manualmente", type:'success'})
+                    // El nombre no se guarda con el descuento: sale del cliente registrado con ese documento
+                    const indicacion = resultado.tipo === 'numero-invalido' ? '' : '. Registre al cliente en Clientes para ponerle nombre';
+                    notify({message: `${mensajeSinDatos(resultado.tipo, documento)}${indicacion}`, type:'error'});
                 }
-                
             }
         }
     };    

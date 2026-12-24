@@ -20,6 +20,10 @@ export const RazonSocial = ({ formValues, setFormValues, sinBloqueo = false }: P
     const lockBilling = useOrderAbastecimientoStore((state) => state.lockBilling);
     const isBillingBlocked = useOrderAbastecimientoStore((state) => state.isBillingBlocked);
 
+    // Si SUNAT no trajo el nombre de este documento, se puede escribir a mano aunque el cliente esté bloqueado
+    const nombreManual = !!formValues.nombreManualPara && formValues.nombreManualPara === formValues.numeroDocumento;
+    const bloqueado = isBillingBlocked && !sinBloqueo;
+
     const [suggestions, setSuggestions] = useState<IReceptor[]>([]);
 
     // Con documento 0 (clientes varios) el nombre es fijo y no se puede cambiar
@@ -29,7 +33,8 @@ export const RazonSocial = ({ formValues, setFormValues, sinBloqueo = false }: P
         if (bloqueadaPorClientesVarios) return;
         const value = event.target.value;
         setFormValues({ ...formValues, razonSocial: value });
-        if(value.length > 2){
+        // Con el cliente bloqueado no se sugieren otros: elegir uno cambiaría el documento y dejaría el descuento del anterior
+        if(value.length > 2 && !bloqueado){
             const allSuggestions = await getReceptorByRazonSocial(value);
             const filtredSuggestions = allSuggestions.filter(receptor => receptor.razon_social.toLowerCase().includes(value.toLowerCase()));
             setSuggestions(filtredSuggestions);
@@ -71,7 +76,7 @@ export const RazonSocial = ({ formValues, setFormValues, sinBloqueo = false }: P
                 value={ formValues.razonSocial }
                 onChange={ handleChange }
                 onKeyDown={ handleKeyDown }
-                disabled={(isBillingBlocked && !sinBloqueo) || bloqueadaPorClientesVarios}
+                disabled={(bloqueado && !nombreManual) || bloqueadaPorClientesVarios}
             />
             <SuggestionInput suggestions={suggestions} onSelect={handleSelectSuggestion}/>
         </div>
