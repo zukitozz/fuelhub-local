@@ -1,4 +1,5 @@
 import { boletaRequiereDni, MENSAJE_BOLETA_SIN_DNI } from './autoboleteo';
+import { facturaSinRuc, MENSAJE_FACTURA_SIN_RUC } from './factura-receptor';
 import { esPlacaOpcionalValida, MENSAJE_PLACA_INVALIDA, normalizarPlaca } from './placa';
 import { esClientesVarios, RAZON_SOCIAL_CLIENTES_VARIOS } from './clientes-varios';
 import { ICierreTurnoDetalle, ICierreTurnoSoles, IComprobanteAdmin, ICierreTurnoResponse, ICompraForm, IDbResponse, IEditarCierreTurno, IProduct, IProductoStoreResponse, ISerie } from '@/interfaces';
@@ -87,6 +88,11 @@ import { toLocaleStorage } from './formats';
                     //antes de consumir correlativo y de marcar el abastecimiento como facturado.
                     if (boletaRequiereDni(tipo_comprobante, Number(total), Receptor?.numero_documento)) {
                         throw new Error(MENSAJE_BOLETA_SIN_DNI);
+                    }
+                    //La factura exige RUC del receptor: sin esto se guardaba una factura a clientes varios que el
+                    //facturador no envia y vence sin llegar a SUNAT. Antes de consumir correlativo.
+                    if (facturaSinRuc(tipo_comprobante, Receptor?.numero_documento)) {
+                        throw new Error(MENSAJE_FACTURA_SIN_RUC);
                     }
                     //Validar que el documento afectado no tenga ya una nota de credito vigente.
                     //Va dentro de la transaccion y antes de pedir correlativo para no consumir uno.
