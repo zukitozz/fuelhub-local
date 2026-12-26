@@ -1,9 +1,10 @@
 "use client"
-import React, { useEffect } from 'react'
-import { getReceptorByDocumento } from '@/actions';
+import React, { useEffect, useRef, useState } from 'react'
+import { consultarContribuyente, getReceptorByDocumento } from '@/actions';
 import { useOrderAbastecimientoStore } from "@/store";
 import { IBillingForm } from '@/interfaces/billing.interface';
-import { Constants, consultaRucMiFact, notify } from '@/utils';
+import { Constants, notify } from '@/utils';
+import { armarDireccion, mensajeSinDatos, situacionSunat, SituacionSunat } from '@/utils/contribuyente';
 import { IoPricetag } from 'react-icons/io5';
 import { esClientesVarios, RAZON_SOCIAL_CLIENTES_VARIOS } from '@/utils/clientes-varios';
 
@@ -27,6 +28,44 @@ export const NumeroDocumento = ({ formValues, setFormValues, sinBloqueo = false 
     // Con notas de despacho consolidadas los datos del cliente vienen de las notas y no se pueden cambiar
     const hayNotas = useOrderAbastecimientoStore((state) => state.notas.length > 0);
 
+    // La consulta a SUNAT puede tardar unos segundos: el resultado se aplica sobre los valores actuales, no sobre los de antes
+    const formActual = useRef(formValues);
+    formActual.current = formValues;
+    const [consultando, setConsultando] = useState(false);
+    const [situacion, setSituacion] = useState<(SituacionSunat & { documento: string }) | null>(null);
+
+    // Busca en SUNAT un documento que no está entre los clientes. Devuelve false si no se debe seguir con ese documento.
+    const cargarDesdeSunat = async (documento: string): Promise<boolean> => {
+        setSituacion(null);
+        setConsultando(true);
+        setFormValues({ ...formActual.current, razonSocial: '', direccion: '' });
+        const resultado = await consultarContribuyente(documento)
+            .catch(() => ({ tipo: 'no-disponible' as const }))
+            .finally(() => setConsultando(false));
+        // Mientras se consultaba se cambió de cliente: el resultado ya no corresponde
+        if (formActual.current.numeroDocumento !== documento) return false;
+
+        if (resultado.tipo === 'numero-invalido') {
+            notify({message: mensajeSinDatos(resultado.tipo, documento), type:'error'});
+            return false;
+        }
+        if (resultado.tipo === 'encontrado') {
+            const { contribuyente } = resultado;
+            const datosSunat = situacionSunat(contribuyente);
+            setSituacion({ ...datosSunat, documento });
+            if (contribuyente.razonSocial) {
+                // La mayoría de las personas naturales no trae dirección: se carga el nombre igual
+                notify({message: "Cargando datos de SUNAT", type:'success'});
+                setFormValues({ ...formActual.current, razonSocial: contribuyente.razonSocial, direccion: armarDireccion(contribuyente.direccion), nombreManualPara: undefined });
+                return true;
+            }
+        }
+        const motivo = mensajeSinDatos(resultado.tipo === 'encontrado' ? 'no-encontrado' : resultado.tipo, documento);
+        notify({message: `${motivo}. Escriba el nombre a mano`, type:'error'});
+        setFormValues({ ...formActual.current, placa: '', nombreManualPara: documento });
+        return true;
+    };
+
     // Salida del bloqueo para quien cargo un cliente por error: revierte los descuentos del cliente anterior y libera los campos.
     // El descuento del cliente nuevo solo se aplica al buscarlo (Enter), asi que no se puede conservar el del anterior.
     const handleCambiarCliente = () => {
@@ -41,20 +80,14 @@ export const NumeroDocumento = ({ formValues, setFormValues, sinBloqueo = false 
     const handleKeyNumeroDocumento = async (event: { key: string; preventDefault: () => void; }) => {
         if (event.key === 'Enter') {
             event.preventDefault();
+            if (consultando) return;
             if(formValues.tipoDocumento){
                 const receptor = await getReceptorByDocumento(formValues.numeroDocumento);
                 if(receptor){
                     notify({message: "Cargando datos del cliente", type:'success'})
                     setFormValues({ ...formValues, razonSocial: receptor.razon_social, direccion: receptor.direccion, placa: receptor.placa });
-                }else{
-                    const {hasErrorMiFact, razon_social, direccion} = await consultaRucMiFact(formValues.numeroDocumento);
-                    if(!hasErrorMiFact && razon_social && direccion){
-                        notify({message: "Cargando datos de SUNAT", type:'success'})
-                        setFormValues({ ...formValues, razonSocial: razon_social, direccion: direccion });
-                    }else{
-                        notify({message: "Ruc no encontrado se realiza el registro", type:'success'})
-                        setFormValues({ ...formValues, razonSocial: '', direccion: '', placa: '' });
-                    } 
+                }else if(!esClientesVarios(formValues.numeroDocumento)){
+                    if(!await cargarDesdeSunat(formValues.numeroDocumento)) return;
                 }
                 // El serafín (calibración) no jala descuentos ni bloquea el campo: se permite cambiar de cliente
                 const esSerafin = formValues.tipoComprobante === Constants.TIPO_COMPROBANTE.CALIBRACION;
@@ -116,8 +149,16 @@ export const NumeroDocumento = ({ formValues, setFormValues, sinBloqueo = false 
                 onChange={ handleChangeNumeroDocumento }
                 onKeyDown={ handleKeyNumeroDocumento }
                 autoComplete="off"
-                disabled={isBillingBlocked && !sinBloqueo}
+                disabled={(isBillingBlocked && !sinBloqueo) || consultando}
             />
+            {consultando && (
+                <p role="status" className="text-[11px] text-gray-500 mt-1">Consultando SUNAT...</p>
+            )}
+            {situacion && situacion.documento === formValues.numeroDocumento && (
+                <p role="status" className={`text-[11px] mt-1 font-semibold ${situacion.alerta ? 'text-amber-700' : 'text-gray-500'}`}>
+                    {situacion.alerta ? '⚠️ ' : ''}{situacion.texto}
+                </p>
+            )}
             {isBillingBlocked && !sinBloqueo && !hayNotas && (
                 <button
                     type="button"

@@ -13,4 +13,6 @@ export interface IBillingForm {
     observacion?: string;
     // Venta al credito (factura/boleta a un cliente con credito)
     esCredito?: boolean;
+    // Documento sin datos en SUNAT: para ese numero el nombre se escribe a mano aunque el cliente este bloqueado
+    nombreManualPara?: string;
 }

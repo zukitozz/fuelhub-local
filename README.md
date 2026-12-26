@@ -20,6 +20,19 @@ You can start editing the page by modifying `app/page.tsx`. The page auto-update
 
 This project uses [`next/font`](https://nextjs.org/docs/basic-features/font-optimization) to automatically optimize and load Inter, a custom Google Font.
 
+## Consulta de RUC y DNI
+
+Las pantallas de venta, corrección y descuentos buscan en el padrón de SUNAT, con la API ConsultaRuc, a los clientes que no están registrados. Variables del `.env` (solo servidor, sin `NEXT_PUBLIC_`):
+
+```bash
+CONSULTA_RUC_URL=       # dirección de la API, terminada en /v1 (está en la especificación)
+CONSULTA_RUC_API_KEY=   # AWS Ohio (us-east-2): API Gateway > API keys > consulta-ruc > Show
+```
+
+Sin la clave la venta sigue funcionando: se avisa que la consulta no está disponible y el nombre se escribe a mano. Reemplazan a `NEXT_PUBLIC_CONSULTA_RUC` y `NEXT_PUBLIC_CONSULTA_RUC_TOKEN`, que ya no se usan.
+
+Pruebas: `npm test` (Node 22.18 o superior).
+
 ## Learn More
 
 To learn more about Next.js, take a look at the following resources:
