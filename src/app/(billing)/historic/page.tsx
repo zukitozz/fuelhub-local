@@ -8,7 +8,7 @@ export default async function Products() {
         <div className="flex justify-center items-center mb-7 px-10 sm:px-0">
             {/* max-w en vez de ancho fijo: en ventanas menores a 1500px la pagina
                 encoge en vez de desbordarse y sacar scroll horizontal */}
-            <div className="flex flex-col w-full max-w-[1500px]">
+            <div className="flex flex-col w-full max-w-[1500px] [.con-barra-yape_&]:max-w-none">
                 <Title 
                     title={`Histórico de comprobantes`} 
                     subtitle= {`${session?.user?.isla} - ${session?.user?.jornada} - ${session?.user?.nombre}`}

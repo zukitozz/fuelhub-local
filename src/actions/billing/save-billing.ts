@@ -2,6 +2,7 @@
 import { IComprobanteAdmin } from '@/interfaces';
 import { executeQuery, saveBillingTransaction } from '@/utils/db';
 import { generarPdfAlEmitir } from '@/utils/pdf-buzon';
+import { registrarCobroYape } from '@/actions/pagos-yape';
 import { Session } from "next-auth";
 
 interface IComprobanteStoreResponse {
@@ -16,6 +17,19 @@ export async function saveBilling(comprobante: IComprobanteAdmin): Promise<IComp
         const bill = await saveBillingTransaction(comprobante);
         // Facturas y notas de credito: el PDF queda listo en pdf_bytes para que el facturador lo suba (en segundo plano)
         if (bill.id) generarPdfAlEmitir(Number(bill.id), bill.tipo_comprobante);
+        // Piloto PayHub: la parte pagada con Yape queda en la barra lateral del grifero hasta que se confirme.
+        // No frena la venta: si PayHub falla, el pago queda como ERROR para reintentarlo.
+        const yape = Number(bill.yape) || 0;
+        const cobraEnTurno = !bill.es_credito;
+        if (bill.id && yape > 0 && cobraEnTurno && ['01', '03'].includes(String(bill.tipo_comprobante))) {
+            await registrarCobroYape({
+                comprobanteId: Number(bill.id),
+                usuarioId: Number(bill.UsuarioId),
+                islaId: bill.IslaId ? Number(bill.IslaId) : null,
+                numeracion: bill.numeracion_comprobante,
+                monto: yape,
+            });
+        }
         message = `Comprobante ${bill.numeracion_comprobante} creado coorrectamente`
         return {
             message,
