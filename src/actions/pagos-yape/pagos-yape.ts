@@ -5,7 +5,7 @@ import { IPagoYape, IRespuestaPagosYape, IYapeRecibido } from '@/interfaces';
 import { cajaDeIsla } from '@/utils/caja-isla';
 import { executeQuery } from '@/utils/db';
 import { toLocaleStorage } from '@/utils/formats';
-import { consultarCobroPayHub, crearCobroPayHub, ICobroPayHub, listarYapesDetectados, payhubActivo } from '@/utils/payhub';
+import { consultarCobroPayHub, crearCobroPayHub, ICajaPayHub, ICobroPayHub, listarYapesDetectados, payhubActivo } from '@/utils/payhub';
 
 const BD = () => process.env.DB_DATABASE_AUXILIAR || '';
 const redondear = (n: number) => Math.round(n * 100) / 100;
@@ -56,6 +56,26 @@ interface IBoletaYape {
     monto: number;
 }
 
+// Nunca lanza error: corre en segundo plano, despues de responderle a la pantalla de venta
+const crearCobroDeBoleta = async (id: number, caja: ICajaPayHub, boleta: IBoletaYape, monto: number): Promise<void> => {
+    try {
+        const cobro = await crearCobroPayHub({
+            caja,
+            referencia: boleta.numeracion,
+            monto,
+            metadata: { comprobanteId: boleta.comprobanteId, usuarioId: boleta.usuarioId, isla: boleta.islaId },
+        });
+        await executeQuery(BD(), `UPDATE PagosYape SET cobro_id = @cobro WHERE id = @id`, [
+            { name: 'id', value: id, type: sql.Int },
+            { name: 'cobro', value: cobro.cobroId, type: sql.NVarChar },
+        ]);
+        await aplicarCobro(id, cobro);
+    } catch (error) {
+        await marcarError(id, error instanceof Error ? error.message : 'No se pudo crear el cobro en PayHub')
+            .catch(e => console.error('[pagos-yape] no se pudo guardar el error del cobro de', boleta.numeracion, e));
+    }
+};
+
 // Se llama al boletear con Yape. Nunca debe romper la venta: si PayHub no responde, el pago queda en
 // la barra lateral como ERROR para reintentarlo (el comprobante ya esta emitido).
 export async function registrarCobroYape(boleta: IBoletaYape): Promise<void> {
@@ -82,21 +102,8 @@ export async function registrarCobroYape(boleta: IBoletaYape): Promise<void> {
             { name: 'm', value: monto, type: sql.Float },
         ]);
         const id = insertado[0].id;
-        try {
-            const cobro = await crearCobroPayHub({
-                caja,
-                referencia: boleta.numeracion,
-                monto,
-                metadata: { comprobanteId: boleta.comprobanteId, usuarioId: boleta.usuarioId, isla: boleta.islaId },
-            });
-            await executeQuery(BD(), `UPDATE PagosYape SET cobro_id = @cobro WHERE id = @id`, [
-                { name: 'id', value: id, type: sql.Int },
-                { name: 'cobro', value: cobro.cobroId, type: sql.NVarChar },
-            ]);
-            await aplicarCobro(id, cobro);
-        } catch (error) {
-            await marcarError(id, error instanceof Error ? error.message : 'No se pudo crear el cobro en PayHub');
-        }
+        // Sin await: la venta ya esta emitida y no debe esperar a PayHub (sin respuesta tarda hasta 24 segundos)
+        void crearCobroDeBoleta(id, caja, boleta, monto);
     } catch (error) {
         console.error('[pagos-yape] no se pudo registrar el cobro de', boleta.numeracion, error);
     }

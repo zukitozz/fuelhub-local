@@ -192,8 +192,8 @@ export const BarraYape = ({ usuarioId }: Props) => {
         if (p.estado === 'PENDIENTE') return true;
         // Ya esta en la lista de Yapes de la caja
         if (p.pago_id && idsRecibidos.has(p.pago_id)) return false;
-        // Recien emitida: el cobro todavia se esta creando en PayHub
-        if (p.estado === 'ERROR' && !p.error && p.segundos_desde_cambio < 15) return false;
+        // Recien emitida: el cobro todavia se esta creando en PayHub (hasta 24 segundos si no responde)
+        if (p.estado === 'ERROR' && !p.error && p.segundos_desde_cambio < 30) return false;
         if (ocultos.includes(claveOculto(p))) return false;
         return p.estado !== 'CONCILIADO' || vigente(p.segundos_desde_cambio);
     });
