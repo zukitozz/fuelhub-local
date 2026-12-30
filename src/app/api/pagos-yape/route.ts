@@ -5,7 +5,7 @@ export const dynamic = 'force-dynamic';
 
 // La barra lateral consulta por aqui y no con la server action: Next descarta las acciones en curso
 // al cambiar de pantalla (la consulta quedaba colgada) y las ejecuta en fila con las de la venta.
-// obtienePagosYape valida la sesion y devuelve solo los pagos del usuario.
+// obtienePagosYape valida la sesion y devuelve solo los Yapes de la caja de su isla.
 export async function GET() {
     try {
         return NextResponse.json(await obtienePagosYape(), { headers: { 'Cache-Control': 'no-store' } });

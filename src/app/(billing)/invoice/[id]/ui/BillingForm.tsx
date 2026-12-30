@@ -7,7 +7,7 @@ import { useRouter } from "next/navigation";
 import { getSerieActivaRetroactiva, saveBilling, validatePrevBilling } from "@/actions";
 import { useOrderAbastecimientoStore } from "@/store";
 import { Constants, initialBillingForm, notify, numbersToLetters } from "@/utils";
-import { AvisoCredito, Direccion, FechaEmision, NumeroDocumento, Observacion, Placa, RazonSocial, TipoComprobanteSelector, TipoPago } from "./form-values";
+import { AvisoCredito, Direccion, FechaEmision, NumeroDocumento, Observacion, Placa, RazonSocial, TipoComprobanteSelector, TipoPago, YapeDeLaVenta } from "./form-values";
 import { esPlacaOpcionalValida, MENSAJE_PLACA_INVALIDA, normalizarPlaca } from "@/utils/placa";
 import { Comprobante } from "@/model";
 import { IBillingForm, IComprobanteAdminItem, IOrderItem, IReceptor } from "@/interfaces";
@@ -23,6 +23,8 @@ export const BillingForm = ({ orders, subTotal, totalIgv, total }: Props) => {
     const router = useRouter();
     const { data: session } = useSession();
     const [isProcessing, setIsProcessing] = useState(false);
+    // Yape recibido que el grifero elige para esta venta
+    const [yapeId, setYapeId] = useState<string | null>(null);
     
     const removeAllProducts = useOrderAbastecimientoStore((state) => state.removeAllProducts);
     const unlockBilling = useOrderAbastecimientoStore((state) => state.unlockBilling);
@@ -255,7 +257,7 @@ export const BillingForm = ({ orders, subTotal, totalIgv, total }: Props) => {
             return;
         }
         
-        const { status, message, bill } = await saveBilling(comprobante.toPlainObject());
+        const { status, message, bill } = await saveBilling(comprobante.toPlainObject(), yapeId);
 
         if(status && bill){
             notify({message, type:'success'})
@@ -284,6 +286,7 @@ export const BillingForm = ({ orders, subTotal, totalIgv, total }: Props) => {
                     <AvisoCredito formValues={formValues} setFormValues={setFormValues} total={total}/>
                     <FechaEmision formValues={formValues} setFormValues={setFormValues} permiteRetroactiva={permiteFechaRetroactiva} />
                     <TipoPago total={total} formValues={formValues} setFormValues={setFormValues} />
+                    <YapeDeLaVenta formValues={formValues} elegido={yapeId} onElegir={setYapeId} />
 
                     <div className="col-span-2">
                         <button 
