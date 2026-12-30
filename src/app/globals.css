@@ -72,3 +72,25 @@ body {
     margin: 0;
   }
 }
+
+/* Barra de pagos Yape a la izquierda del contenido. La franja de isla y turno conserva su sitio y su
+   ancho completo: se extiende sobre la columna de la barra, y la barra empieza debajo de ella. */
+@media (min-width: 768px) {
+  .con-barra-yape {
+    --ancho-barra-yape: 17rem;
+    display: flex;
+    align-items: stretch;
+  }
+  .con-barra-yape > .barra-yape {
+    width: var(--ancho-barra-yape);
+    flex-shrink: 0;
+    margin-top: 0.75rem;
+  }
+  .con-barra-yape:has(.franja-turno) > .barra-yape {
+    margin-top: 4.75rem;
+  }
+  .con-barra-yape .franja-turno {
+    margin-left: calc(-1 * var(--ancho-barra-yape));
+    width: calc(100% + var(--ancho-barra-yape));
+  }
+}

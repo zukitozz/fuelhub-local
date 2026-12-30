@@ -13,3 +13,4 @@ export * from './user.interface';
 export * from './notadespacho.interface';
 export * from './serie.interface';
 export * from './reemision.interface';
+export * from './pago-yape.interface';
