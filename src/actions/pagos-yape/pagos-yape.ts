@@ -150,6 +150,7 @@ export async function obtienePagosYape(): Promise<IRespuestaPagosYape> {
         pagoId: y.pagoId,
         monto: Number(y.monto),
         pagador: y.pagador ?? null,
+        codigo_seguridad: y.codigoSeguridad || null,
         hora: (horaLima(y.detectadoEn) ?? '').slice(11),
         estado: y.estado,
         venta: y.venta?.referenciaExterna ?? null,
