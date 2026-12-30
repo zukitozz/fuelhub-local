@@ -47,5 +47,15 @@ IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'UQ_PagosYape_Comprobante'
     CREATE UNIQUE INDEX UQ_PagosYape_Comprobante ON dbo.PagosYape (ComprobanteId);
 GO
 
+-- Caja de PayHub de cada isla: el codigo que muestra el celular de la isla en PayHub Go (RUC-punto de venta).
+-- Vacio = la isla no usa PayHub: no ve la barra ni crea cobros.
+IF COL_LENGTH('dbo.Islas', 'codigo_payhub') IS NULL
+    ALTER TABLE dbo.Islas ADD codigo_payhub NVARCHAR(60) NULL;
+GO
+
+-- Asignar la caja de cada isla (ejemplo):
+-- UPDATE dbo.Islas SET codigo_payhub = '20123456789-L01-CAJA01' WHERE nombre = 'ISLA1';
+
 -- Verificacion
 SELECT COUNT(*) AS filas FROM dbo.PagosYape;
+SELECT id, nombre, ip, codigo_payhub FROM dbo.Islas ORDER BY id;

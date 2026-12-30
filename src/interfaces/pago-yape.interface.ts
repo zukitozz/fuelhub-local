@@ -5,6 +5,7 @@ export interface IPagoYape {
     id: number;
     ComprobanteId: number;
     UsuarioId: number;
+    IslaId: number | null;
     numeracion: string;
     // Parte de la venta pagada con Yape
     monto: number;
@@ -28,7 +29,7 @@ export interface IPagoYape {
     fecha_creacion: string;
 }
 
-// Yape que llego a la caja, con o sin venta. Lo ven todos los griferos que cobran en esa caja
+// Yape que llego a la caja de la isla, con o sin venta
 export interface IYapeRecibido {
     pagoId: string;
     monto: number;

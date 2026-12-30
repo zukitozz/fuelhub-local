@@ -2,6 +2,7 @@
 import sql from 'mssql';
 import { auth } from '@/auth.config';
 import { IPagoYape, IRespuestaPagosYape, IYapeRecibido } from '@/interfaces';
+import { cajaDeIsla } from '@/utils/caja-isla';
 import { executeQuery } from '@/utils/db';
 import { toLocaleStorage } from '@/utils/formats';
 import { consultarCobroPayHub, crearCobroPayHub, ICobroPayHub, listarYapesDetectados, payhubActivo } from '@/utils/payhub';
@@ -12,7 +13,7 @@ const recortar = (texto: string) => texto.slice(0, 300);
 // Cuanto tiempo se devuelve un pago ya resuelto a la barra lateral (los pendientes se muestran siempre)
 const HORAS_VISIBLE = 12;
 
-const COLUMNAS = `id, ComprobanteId, UsuarioId, numeracion, monto, monto_a_cobrar, cobro_id, pago_id, estado,
+const COLUMNAS = `id, ComprobanteId, UsuarioId, IslaId, numeracion, monto, monto_a_cobrar, cobro_id, pago_id, estado,
     expira_en, conciliado_en, pagador, codigo_operacion, pagado_en, error, fecha_creacion,
     DATEDIFF(second, ISNULL(fecha_actualizacion, fecha_creacion), SYSDATETIME()) AS segundos_desde_cambio`;
 
@@ -62,6 +63,9 @@ export async function registrarCobroYape(boleta: IBoletaYape): Promise<void> {
     const monto = redondear(boleta.monto);
     if (!(monto > 0)) return;
     try {
+        // Isla sin caja de PayHub: el Yape se maneja como siempre, sin cobro que confirmar
+        const caja = await cajaDeIsla(boleta.islaId);
+        if (!caja) return;
         // Una fila por comprobante (indice unico): evita cobros dobles si el guardado se repite
         const existente = await executeQuery<{ id: number }[]>(BD(), `SELECT id FROM PagosYape WHERE ComprobanteId = @c`, [
             { name: 'c', value: boleta.comprobanteId, type: sql.Int },
@@ -80,6 +84,7 @@ export async function registrarCobroYape(boleta: IBoletaYape): Promise<void> {
         const id = insertado[0].id;
         try {
             const cobro = await crearCobroPayHub({
+                caja,
                 referencia: boleta.numeracion,
                 monto,
                 metadata: { comprobanteId: boleta.comprobanteId, usuarioId: boleta.usuarioId, isla: boleta.islaId },
@@ -97,20 +102,26 @@ export async function registrarCobroYape(boleta: IBoletaYape): Promise<void> {
     }
 }
 
-// Para la barra lateral: todos los Yapes que llegan a la caja (si PayHub los entrega) y los cobros del usuario: pendientes (siempre) y resueltos de las ultimas horas. Los pendientes se
+// Para la barra lateral, solo de la isla de la sesion: todos los Yapes que llegan a su caja (si PayHub los
+// entrega) y los cobros del usuario: pendientes (siempre) y resueltos de las ultimas horas. Los pendientes se
 // consultan a PayHub en cada llamada, asi que la pantalla se actualiza sola con su refresco.
 export async function obtienePagosYape(): Promise<IRespuestaPagosYape> {
     if (!payhubActivo()) return { activo: false, recibidos: null, pagos: [] };
     const session = await auth();
     const usuarioId = Number(session?.user?.id || 0);
-    if (!usuarioId) return { activo: true, recibidos: null, pagos: [] };
+    const islaId = Number(session?.user?.islaId || 0);
+    const caja = usuarioId ? await cajaDeIsla(islaId) : null;
+    if (!caja) return { activo: false, recibidos: null, pagos: [] };
 
     const consultar = () => executeQuery<IPagoYape[]>(BD(), `
         SELECT ${COLUMNAS} FROM PagosYape
-        WHERE UsuarioId = @u AND (estado IN ('PENDIENTE','ERROR') OR fecha_creacion >= DATEADD(hour, -${HORAS_VISIBLE}, SYSDATETIME()))
-        ORDER BY id DESC`, [{ name: 'u', value: usuarioId, type: sql.Int }]);
+        WHERE UsuarioId = @u AND IslaId = @i AND (estado IN ('PENDIENTE','ERROR') OR fecha_creacion >= DATEADD(hour, -${HORAS_VISIBLE}, SYSDATETIME()))
+        ORDER BY id DESC`, [
+            { name: 'u', value: usuarioId, type: sql.Int },
+            { name: 'i', value: islaId, type: sql.Int },
+        ]);
 
-    const consultaYapes = listarYapesDetectados();
+    const consultaYapes = listarYapesDetectados(caja);
     let pagos = await consultar();
     const pendientes = pagos.filter(p => p.estado === 'PENDIENTE' && p.cobro_id);
     if (pendientes.length > 0) {
@@ -159,7 +170,11 @@ export async function reintentarCobroYape(id: number): Promise<{ status: boolean
         if (pago.estado !== 'ERROR' && pago.estado !== 'EXPIRADO') {
             return { status: false, message: 'Solo se puede reintentar un pago con error o expirado' };
         }
+        // La caja de la isla donde se hizo la venta, no la de la pantalla que reintenta
+        const caja = await cajaDeIsla(pago.IslaId);
+        if (!caja) return { status: false, message: 'La isla de esta venta no tiene caja de PayHub' };
         const cobro = await crearCobroPayHub({
+            caja,
             referencia: pago.numeracion,
             monto: Number(pago.monto),
             metadata: { comprobanteId: pago.ComprobanteId, usuarioId, reintento: true },

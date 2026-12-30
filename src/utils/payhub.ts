@@ -15,22 +15,32 @@ export interface ICobroPayHub {
     pago?: { pagador?: string; codigoOperacion?: string; detectadoEn?: string };
 }
 
+// Caja de PayHub: cada isla tiene la suya, con su propio celular
+export interface ICajaPayHub {
+    ruc: string;
+    puntoVenta: string;
+}
+
 const TIMEOUT_MS = 6000;
 const EXPIRA_EN_SEGUNDOS = 300;
 
 export const payhubActivo = (): boolean => process.env.PAYHUB_ACTIVO === 'true';
+
+// El codigo es el mismo que muestra el celular en PayHub Go: RUC-punto de venta (ej. 20123456789-L01-CAJA01)
+export const leerCodigoCaja = (codigo: string | null | undefined): ICajaPayHub | null => {
+    const partes = /^(\d{11})-(\S+)$/.exec((codigo ?? '').trim().toUpperCase());
+    return partes ? { ruc: partes[1], puntoVenta: partes[2] } : null;
+};
 
 const configuracion = () => {
     const api = process.env.PAYHUB_API_URL;
     const tokenUrl = process.env.PAYHUB_TOKEN_URL;
     const clientId = process.env.PAYHUB_CLIENT_ID;
     const clientSecret = process.env.PAYHUB_CLIENT_SECRET;
-    const ruc = process.env.PAYHUB_RUC;
-    const puntoVenta = process.env.PAYHUB_PUNTO_VENTA;
-    if (!api || !tokenUrl || !clientId || !clientSecret || !ruc || !puntoVenta) {
+    if (!api || !tokenUrl || !clientId || !clientSecret) {
         throw new Error('PayHub no está configurado: faltan variables PAYHUB_* en el servidor');
     }
-    return { api: api.replace(/\/+$/, ''), tokenUrl, clientId, clientSecret, ruc, puntoVenta };
+    return { api: api.replace(/\/+$/, ''), tokenUrl, clientId, clientSecret };
 };
 
 // El token dura 60 min: se guarda en memoria y se renueva poco antes de vencer o si PayHub lo rechaza
@@ -86,8 +96,8 @@ const mensajeError = async (respuesta: Response): Promise<string> => {
 
 // monto: texto con punto y 2 decimales. Se muestra al cliente montoACobrar (PayHub puede sumar centimos
 // para distinguir cobros pendientes iguales)
-export async function crearCobroPayHub(params: { referencia: string; monto: number; metadata?: Record<string, unknown> }): Promise<ICobroPayHub> {
-    const { ruc, puntoVenta } = configuracion();
+export async function crearCobroPayHub(params: { caja: ICajaPayHub; referencia: string; monto: number; metadata?: Record<string, unknown> }): Promise<ICobroPayHub> {
+    const { ruc, puntoVenta } = params.caja;
     const respuesta = await llamar('/v1/cobros-esperados', {
         method: 'POST',
         body: JSON.stringify({
@@ -132,18 +142,22 @@ export interface IYapesDetectados {
 }
 
 const HORAS_YAPES = 12;
-// Varios griferos comparten la caja: una sola consulta a PayHub sirve a todas las barras
+// Varias pantallas pueden mirar la misma caja: una sola consulta a PayHub sirve a todas
 const VIGENCIA_YAPES_MS = 2500;
 // Si PayHub falla se conserva lo ultimo leido por un rato, para que la barra no parpadee
 const TOLERANCIA_YAPES_MS = 60000;
 
-let yapesCache: { yapes: IYapeDetectadoPayHub[]; horaPayHub: number; leidoEn: number } | null = null;
-let yapesEnCurso: Promise<void> | null = null;
-let yapesProximoIntento = 0;
+interface ILecturaCaja {
+    cache: { yapes: IYapeDetectadoPayHub[]; horaPayHub: number; leidoEn: number } | null;
+    enCurso: Promise<void> | null;
+    proximoIntento: number;
+}
 
-const leerYapes = async (): Promise<void> => {
+// Una lectura por caja: los Yapes de una isla nunca se mezclan con los de otra
+const lecturas = new Map<string, ILecturaCaja>();
+
+const leerYapes = async ({ ruc, puntoVenta }: ICajaPayHub, lectura: ILecturaCaja): Promise<void> => {
     try {
-        const { ruc, puntoVenta } = configuracion();
         // Solo la primera pagina: los 100 mas recientes de las ultimas horas
         const filtros = new URLSearchParams({
             ruc,
@@ -154,27 +168,31 @@ const leerYapes = async (): Promise<void> => {
         const respuesta = await llamar(`/v1/pagos-detectados?${filtros}`);
         if (respuesta.status === 404) {
             // La consulta aun no esta desplegada en PayHub: la barra sigue solo con los cobros del sistema
-            yapesCache = null;
-            yapesProximoIntento = Date.now() + 60000;
+            lectura.cache = null;
+            lectura.proximoIntento = Date.now() + 60000;
             return;
         }
         if (!respuesta.ok) throw new Error(await mensajeError(respuesta));
         const { pagos } = await respuesta.json() as { pagos: IYapeDetectadoPayHub[] };
         const horaPayHub = Date.parse(respuesta.headers.get('date') ?? '');
-        yapesCache = { yapes: pagos, horaPayHub: Number.isNaN(horaPayHub) ? Date.now() : horaPayHub, leidoEn: Date.now() };
-        yapesProximoIntento = Date.now() + VIGENCIA_YAPES_MS;
+        lectura.cache = { yapes: pagos, horaPayHub: Number.isNaN(horaPayHub) ? Date.now() : horaPayHub, leidoEn: Date.now() };
+        lectura.proximoIntento = Date.now() + VIGENCIA_YAPES_MS;
     } catch (error) {
-        yapesProximoIntento = Date.now() + 10000;
+        lectura.proximoIntento = Date.now() + 10000;
         console.error('[payhub] no se pudo listar los Yapes recibidos', error instanceof Error ? error.message : error);
     }
 };
 
 // null = PayHub no los pudo entregar. Ver un Yape aqui no marca ninguna venta como pagada: eso lo decide el cobro.
-export async function listarYapesDetectados(): Promise<IYapesDetectados | null> {
-    if (Date.now() >= yapesProximoIntento) {
-        yapesEnCurso ??= leerYapes().finally(() => { yapesEnCurso = null; });
-        await yapesEnCurso;
+export async function listarYapesDetectados(caja: ICajaPayHub): Promise<IYapesDetectados | null> {
+    const clave = `${caja.ruc}-${caja.puntoVenta}`;
+    const lectura = lecturas.get(clave) ?? { cache: null, enCurso: null, proximoIntento: 0 };
+    lecturas.set(clave, lectura);
+    if (Date.now() >= lectura.proximoIntento) {
+        lectura.enCurso ??= leerYapes(caja, lectura).finally(() => { lectura.enCurso = null; });
+        await lectura.enCurso;
     }
-    if (!yapesCache || Date.now() - yapesCache.leidoEn > TOLERANCIA_YAPES_MS) return null;
-    return { yapes: yapesCache.yapes, ahora: yapesCache.horaPayHub + (Date.now() - yapesCache.leidoEn) };
+    const { cache } = lectura;
+    if (!cache || Date.now() - cache.leidoEn > TOLERANCIA_YAPES_MS) return null;
+    return { yapes: cache.yapes, ahora: cache.horaPayHub + (Date.now() - cache.leidoEn) };
 }
