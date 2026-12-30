@@ -5,13 +5,11 @@ import { after, before, test } from 'node:test';
 const ISLA_1 = '20123456789-L01-CAJA01';
 const ISLA_2 = '20123456789-L01-CAJA02';
 const consultas = [];
-const cobros = [];
+const otras = [];
 let payhub, servidor;
 
 before(async () => {
     servidor = createServer(async (req, res) => {
-        let cuerpo = '';
-        for await (const parte of req) cuerpo += parte;
         const url = new URL(req.url, 'http://prueba');
         res.setHeader('Content-Type', 'application/json');
         if (url.pathname === '/token') return res.end(JSON.stringify({ access_token: 'prueba', expires_in: 3600 }));
@@ -20,8 +18,8 @@ before(async () => {
             consultas.push(caja);
             return res.end(JSON.stringify({ pagos: [{ pagoId: `pago-${caja}` }] }));
         }
-        cobros.push(JSON.parse(cuerpo));
-        return res.end(JSON.stringify({ cobroId: 'c1', estado: 'PENDIENTE' }));
+        otras.push(`${req.method} ${url.pathname}`);
+        return res.end('{}');
     }).listen(0, '127.0.0.1');
     await new Promise(listo => servidor.once('listening', listo));
     const base = `http://127.0.0.1:${servidor.address().port}`;
@@ -45,11 +43,13 @@ test('cada isla recibe solo los Yapes de su caja, aunque consulten a la vez', as
     assert.deepEqual([...consultas].sort(), [ISLA_1, ISLA_2]);
 });
 
-test('el cobro de la boleta se crea en la caja de su isla', async () => {
-    await payhub.crearCobroPayHub({ caja: payhub.leerCodigoCaja(ISLA_2), referencia: 'B001-1', monto: 5 });
-    assert.equal(cobros[0].ruc, '20123456789');
-    assert.equal(cobros[0].codigoPuntoVenta, 'L01-CAJA02');
-    assert.equal(cobros[0].monto, '5.00');
-    // El cobro espera el Yape 10 minutos
-    assert.equal(cobros[0].expiraEnSegundos, 600);
+test('el Yape elegido se busca solo en la caja de la isla que vende', async () => {
+    const caja = payhub.leerCodigoCaja(ISLA_2);
+    assert.equal((await payhub.buscarYapeDetectado(caja, `pago-${ISLA_2}`)).pagoId, `pago-${ISLA_2}`);
+    assert.equal(await payhub.buscarYapeDetectado(caja, `pago-${ISLA_1}`), null);
+});
+
+test('la venta no crea cobros en PayHub', () => {
+    assert.equal(payhub.crearCobroPayHub, undefined);
+    assert.deepEqual(otras, []);
 });

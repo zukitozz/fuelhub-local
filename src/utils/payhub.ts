@@ -1,20 +1,6 @@
 // Cliente de PayHub (validacion de pagos Yape). SOLO se usa desde el servidor: las credenciales
 // no pueden llegar al navegador. Piloto activable con PAYHUB_ACTIVO=true (por defecto apagado).
 
-export type EstadoCobroPayHub = 'PENDIENTE' | 'CONCILIADO' | 'EXPIRADO' | 'AMBIGUO';
-
-export interface ICobroPayHub {
-    cobroId: string;
-    estado: EstadoCobroPayHub;
-    monto: string;
-    montoACobrar: string;
-    expiraEn?: string;
-    pagoId?: string;
-    conciliadoEn?: string;
-    // Solo viene al consultar un cobro ya conciliado. PayHub entrega el nombre enmascarado (ej. "Juan P*")
-    pago?: { pagador?: string; codigoOperacion?: string; detectadoEn?: string };
-}
-
 // Caja de PayHub: cada isla tiene la suya, con su propio celular
 export interface ICajaPayHub {
     ruc: string;
@@ -22,7 +8,6 @@ export interface ICajaPayHub {
 }
 
 const TIMEOUT_MS = 6000;
-const EXPIRA_EN_SEGUNDOS = 600;
 
 export const payhubActivo = (): boolean => process.env.PAYHUB_ACTIVO === 'true';
 
@@ -94,36 +79,9 @@ const mensajeError = async (respuesta: Response): Promise<string> => {
     }
 };
 
-// monto: texto con punto y 2 decimales. Se muestra al cliente montoACobrar (PayHub puede sumar centimos
-// para distinguir cobros pendientes iguales)
-export async function crearCobroPayHub(params: { caja: ICajaPayHub; referencia: string; monto: number; metadata?: Record<string, unknown> }): Promise<ICobroPayHub> {
-    const { ruc, puntoVenta } = params.caja;
-    const respuesta = await llamar('/v1/cobros-esperados', {
-        method: 'POST',
-        body: JSON.stringify({
-            ruc,
-            codigoPuntoVenta: puntoVenta,
-            referenciaExterna: params.referencia,
-            monto: params.monto.toFixed(2),
-            billeteras: ['YAPE'],
-            ajustarMontoUnico: true,
-            expiraEnSegundos: EXPIRA_EN_SEGUNDOS,
-            metadata: params.metadata ?? {},
-        }),
-    });
-    if (!respuesta.ok) throw new Error(await mensajeError(respuesta));
-    return await respuesta.json() as ICobroPayHub;
-}
-
-export async function consultarCobroPayHub(cobroId: string): Promise<ICobroPayHub> {
-    const respuesta = await llamar(`/v1/cobros-esperados/${encodeURIComponent(cobroId)}`);
-    if (!respuesta.ok) throw new Error(await mensajeError(respuesta));
-    return await respuesta.json() as ICobroPayHub;
-}
-
 export type EstadoYapeDetectado = 'RECIBIDO' | 'CONCILIADO' | 'HUERFANO' | 'AMBIGUO' | 'REVISION';
 
-// Yape que llego al celular de la caja, exista o no un cobro para el
+// Yape que llego al celular de la caja
 export interface IYapeDetectadoPayHub {
     pagoId: string;
     monto: string;
@@ -134,6 +92,7 @@ export interface IYapeDetectadoPayHub {
     estado: EstadoYapeDetectado;
     detectadoEn: string;
     recibidoEn: string;
+    // Venta con la que PayHub lo cruzo cuando las ventas creaban un cobro (hasta diciembre de 2026)
     venta: { cobroId: string; referenciaExterna: string; montoACobrar: string; conciliadoEn?: string } | null;
 }
 
@@ -169,7 +128,7 @@ const leerYapes = async ({ ruc, puntoVenta }: ICajaPayHub, lectura: ILecturaCaja
         });
         const respuesta = await llamar(`/v1/pagos-detectados?${filtros}`);
         if (respuesta.status === 404) {
-            // La consulta aun no esta desplegada en PayHub: la barra sigue solo con los cobros del sistema
+            // Caja sin registrar en PayHub: no insistir en cada refresco
             lectura.cache = null;
             lectura.proximoIntento = Date.now() + 60000;
             return;
@@ -185,7 +144,7 @@ const leerYapes = async ({ ruc, puntoVenta }: ICajaPayHub, lectura: ILecturaCaja
     }
 };
 
-// null = PayHub no los pudo entregar. Ver un Yape aqui no marca ninguna venta como pagada: eso lo decide el cobro.
+// null = PayHub no los pudo entregar. Ver un Yape aqui no lo asocia a ninguna venta: eso lo elige el grifero al emitir.
 export async function listarYapesDetectados(caja: ICajaPayHub): Promise<IYapesDetectados | null> {
     const clave = `${caja.ruc}-${caja.puntoVenta}`;
     const lectura = lecturas.get(clave) ?? { cache: null, enCurso: null, proximoIntento: 0 };
@@ -197,4 +156,12 @@ export async function listarYapesDetectados(caja: ICajaPayHub): Promise<IYapesDe
     const { cache } = lectura;
     if (!cache || Date.now() - cache.leidoEn > TOLERANCIA_YAPES_MS) return null;
     return { yapes: cache.yapes, ahora: cache.horaPayHub + (Date.now() - cache.leidoEn) };
+}
+
+// Para asociarlo a un comprobante: el dato sale de PayHub y no del navegador. La barra lo leyo hace segundos,
+// asi que casi siempre esta en memoria y la venta no espera a PayHub.
+export async function buscarYapeDetectado(caja: ICajaPayHub, pagoId: string): Promise<IYapeDetectadoPayHub | null> {
+    const enMemoria = lecturas.get(`${caja.ruc}-${caja.puntoVenta}`)?.cache?.yapes.find(y => y.pagoId === pagoId);
+    if (enMemoria) return enMemoria;
+    return (await listarYapesDetectados(caja))?.yapes.find(y => y.pagoId === pagoId) ?? null;
 }

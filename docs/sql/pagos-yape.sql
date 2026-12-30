@@ -1,4 +1,4 @@
--- Piloto PayHub: pagos Yape pendientes de confirmacion (barra lateral del grifero).
+-- PayHub: Yape recibido que el grifero eligio para cada comprobante (barra lateral y pantalla de emision).
 -- Idempotente: se puede ejecutar mas de una vez. Base AUXILIAR2 (SQL Server 2012).
 USE AUXILIAR2;
 GO

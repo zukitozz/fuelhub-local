@@ -8,3 +8,4 @@ export * from './RazonSocial';
 export * from './SuggestionInput';
 export * from './TipoComprobanteSelector';
 export * from './TipoPago';
+export * from './YapeDeLaVenta';
