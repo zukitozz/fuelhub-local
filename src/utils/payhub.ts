@@ -22,7 +22,7 @@ export interface ICajaPayHub {
 }
 
 const TIMEOUT_MS = 6000;
-const EXPIRA_EN_SEGUNDOS = 300;
+const EXPIRA_EN_SEGUNDOS = 600;
 
 export const payhubActivo = (): boolean => process.env.PAYHUB_ACTIVO === 'true';
 

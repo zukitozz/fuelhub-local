@@ -50,4 +50,6 @@ test('el cobro de la boleta se crea en la caja de su isla', async () => {
     assert.equal(cobros[0].ruc, '20123456789');
     assert.equal(cobros[0].codigoPuntoVenta, 'L01-CAJA02');
     assert.equal(cobros[0].monto, '5.00');
+    // El cobro espera el Yape 10 minutos
+    assert.equal(cobros[0].expiraEnSegundos, 600);
 });
