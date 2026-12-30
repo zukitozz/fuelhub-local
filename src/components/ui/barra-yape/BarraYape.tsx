@@ -279,6 +279,7 @@ export const BarraYape = ({ usuarioId }: Props) => {
                             <div className="text-gray-700">
                                 <p>{yape.venta ?? 'Sin venta'}</p>
                                 <p>Hora: {yape.hora}</p>
+                                <p>Cód. de seguridad: <span className="font-semibold text-gray-900">{yape.codigo_seguridad ?? '—'}</span></p>
                             </div>
                         </div>
                     ))}

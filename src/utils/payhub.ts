@@ -128,6 +128,8 @@ export interface IYapeDetectadoPayHub {
     pagoId: string;
     monto: string;
     pagador?: string;
+    // Codigo de la notificacion de Yape. Texto (puede empezar con cero) y puede repetirse: no identifica al pago
+    codigoSeguridad?: string | null;
     billetera: string;
     estado: EstadoYapeDetectado;
     detectadoEn: string;

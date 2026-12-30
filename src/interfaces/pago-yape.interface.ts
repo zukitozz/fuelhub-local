@@ -34,6 +34,8 @@ export interface IYapeRecibido {
     pagoId: string;
     monto: number;
     pagador: string | null;
+    // Texto: puede empezar con cero. null = la notificacion de Yape no lo trajo
+    codigo_seguridad: string | null;
     hora: string;
     estado: 'RECIBIDO' | 'CONCILIADO' | 'HUERFANO' | 'AMBIGUO' | 'REVISION';
     // Numero del comprobante al que PayHub lo asocio; null = sin venta
