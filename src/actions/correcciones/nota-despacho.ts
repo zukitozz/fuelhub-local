@@ -3,7 +3,8 @@
 import sql from 'mssql';
 import { auth } from '@/auth.config';
 import { Constants } from '@/utils/constants';
-import { executeQuery } from '@/utils/db';
+import { executeQuery, tiposPermitidosDeCliente } from '@/utils/db';
+import { mensajeTipoNoPermitido, tipoPermitido } from '@/utils/tipos-comprobante-cliente';
 import { INotaDespachoEdicion, IRespuestaCorreccion } from '@/interfaces';
 
 const db = () => process.env.DB_DATABASE_AUXILIAR || "";
@@ -30,9 +31,10 @@ export async function editarNotaDespacho(input: INotaDespachoEdicion): Promise<I
     const placa = (input.placa || '').trim().toUpperCase().slice(0, 10);
 
     try {
-        const filas = await executeQuery<{ tipo_comprobante: string; estado_nota_despacho: boolean | null; numeracion_comprobante: string; ReceptorId: number; placa: string | null }[]>(
+        const filas = await executeQuery<{ tipo_comprobante: string; estado_nota_despacho: boolean | null; numeracion_comprobante: string; ReceptorId: number; placa: string | null; documento: string | null }[]>(
             db(),
-            `SELECT tipo_comprobante, estado_nota_despacho, numeracion_comprobante, ReceptorId, placa FROM Comprobantes WHERE id = @id`,
+            `SELECT c.tipo_comprobante, c.estado_nota_despacho, c.numeracion_comprobante, c.ReceptorId, c.placa, r.numero_documento AS documento
+             FROM Comprobantes c LEFT JOIN Receptores r ON r.id = c.ReceptorId WHERE c.id = @id`,
             [{ name: 'id', value: id, type: sql.Int }]);
         const nota = filas?.[0];
         if (!nota) return { status: false, message: 'La nota de despacho no existe' };
@@ -41,6 +43,14 @@ export async function editarNotaDespacho(input: INotaDespachoEdicion): Promise<I
         }
         if (nota.estado_nota_despacho !== null) {
             return { status: false, message: 'Esta nota de despacho ya fue facturada y no se puede modificar' };
+        }
+
+        // Al pasarla a otro cliente, ese cliente debe admitir notas de despacho (cambiar solo la placa siempre se puede)
+        if (numero !== (nota.documento || '').trim()) {
+            const permitidos = await tiposPermitidosDeCliente(numero);
+            if (permitidos && !tipoPermitido(permitidos, Constants.TIPO_COMPROBANTE.NOTA_DESPACHO)) {
+                return { status: false, message: mensajeTipoNoPermitido(permitidos) };
+            }
         }
 
         // Todo en una sola transaccion: el cliente destino (se crea si no existe, como al emitir la nota), la reasignacion y la placa.

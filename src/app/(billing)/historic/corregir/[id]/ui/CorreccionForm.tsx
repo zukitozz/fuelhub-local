@@ -5,6 +5,8 @@ import { corregirComoAdmin, crearSolicitudCorreccion } from "@/actions/correccio
 import { notify } from "@/utils";
 import { useOrderAbastecimientoStore } from "@/store";
 import { IBillingForm } from "@/interfaces";
+import { nombresTipos } from "@/utils/tipos-comprobante-cliente";
+import { useTiposPermitidos } from "@/utils/usar-tipos-permitidos";
 import { NumeroDocumento, Placa, RazonSocial, Direccion, TipoPago } from "@/app/(billing)/invoice/[id]/ui/form-values";
 
 interface Props {
@@ -26,7 +28,13 @@ export const CorreccionForm = ({ comprobanteId, numeracion, total, inicial, modo
     const router = useRouter();
     const [formValues, setFormValues] = useState<IBillingForm>(inicial);
     // Solo el administrador puede elegir nota de despacho como comprobante nuevo
-    const [notaDespacho, setNotaDespacho] = useState(false);
+    const [notaElegida, setNotaDespacho] = useState(false);
+    // Lo que se le puede emitir al cliente escrito (Clientes): si solo admite una de las dos opciones, queda esa.
+    // Se calcula en cada momento, asi al cambiar de cliente vuelve la opcion que eligio el administrador.
+    const { tiposPermitidos } = useTiposPermitidos(formValues.numeroDocumento);
+    const permiteNota = !tiposPermitidos || tiposPermitidos.includes('50');
+    const permiteVenta = !tiposPermitidos || tiposPermitidos.includes(formValues.numeroDocumento.length === 11 ? '01' : '03');
+    const notaDespacho = permiteNota === permiteVenta ? notaElegida : permiteNota;
     const [celular, setCelular] = useState('');
     const [observaciones, setObservaciones] = useState('');
     const [comentario, setComentario] = useState('');
@@ -130,7 +138,7 @@ export const CorreccionForm = ({ comprobanteId, numeracion, total, inicial, modo
                                 {[
                                     { valor: false, etiqueta: 'Factura o boleta (según el documento)' },
                                     { valor: true, etiqueta: 'Nota de despacho' },
-                                ].map(({ valor, etiqueta }) => {
+                                ].filter(({ valor }) => permiteNota === permiteVenta || valor === permiteNota).map(({ valor, etiqueta }) => {
                                     const activa = notaDespacho === valor;
                                     return (
                                         <button
@@ -149,6 +157,11 @@ export const CorreccionForm = ({ comprobanteId, numeracion, total, inicial, modo
                                     );
                                 })}
                             </div>
+                            {tiposPermitidos && (
+                                <p role="status" className="mt-1 text-sm font-semibold text-amber-700">
+                                    A este cliente solo se le emite: {nombresTipos(tiposPermitidos)}
+                                </p>
+                            )}
                             {notaDespacho && (
                                 <div className="mt-2">
                                     <label htmlFor="fecha-nota-despacho">Fecha de emisión de la nota de despacho</label>

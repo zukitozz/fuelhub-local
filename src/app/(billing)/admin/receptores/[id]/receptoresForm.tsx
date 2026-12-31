@@ -3,6 +3,8 @@ import { Title } from "@/components";
 import { deleteReceptor, saveReceptor, obtieneSaldoCreditoPorDocumento, obtieneAbonosCredito, registrarAbonoCredito } from '@/actions';
 import type { IAbonoCredito } from '@/actions/receptores/credito';
 import type { ISaldoCredito } from '@/utils/credito';
+import { nombresTipos, TIPOS_COMPROBANTE_CLIENTE, tiposSegunDocumento } from '@/utils/tipos-comprobante-cliente';
+import { esClientesVarios } from '@/utils/clientes-varios';
 import { notify, notifyConfirm } from '@/utils';
 import { useEffect, useState } from 'react';
 import { IReceptor } from '@/interfaces';
@@ -36,6 +38,14 @@ export const ReceptoresForm = ({ receptor }: Props) => {
     const handleChangeCorreo = (event: React.ChangeEvent<HTMLInputElement>) => {
         setFormValues({ ...formValues, correo: event.target.value });
     };      
+    // Documentos que se le pueden emitir: solo se muestran los que corresponden a su RUC o DNI; por defecto, todos marcados
+    const [tiposMarcados, setTiposMarcados] = useState<string[]>(receptor.tipos_permitidos ?? TIPOS_COMPROBANTE_CLIENTE.map(t => t.tipo));
+    const tiposAplicables = tiposSegunDocumento(formValues.numero_documento);
+    const marcados = tiposAplicables.filter(tipo => tiposMarcados.includes(tipo));
+    const configuraTipos = !esClientesVarios(formValues.numero_documento);
+    const alternarTipo = (tipo: string) => {
+        setTiposMarcados(tiposMarcados.includes(tipo) ? tiposMarcados.filter(t => t !== tipo) : [...tiposMarcados, tipo]);
+    };
     const [isProcessing, setIsProcessing] = useState(false);
     // Credito: saldo y abonos (pagos del cliente que liberan credito)
     const [saldo, setSaldo] = useState<ISaldoCredito | null>(null);
@@ -62,9 +72,13 @@ export const ReceptoresForm = ({ receptor }: Props) => {
     const handlerProcessBilling = async (event: React.FormEvent<HTMLFormElement>) => {
         event.preventDefault();
         if (isProcessing) return;
+        if (configuraTipos && marcados.length === 0) {
+            notify({ message: 'Marque al menos un documento que se le pueda emitir al cliente', type: 'error' });
+            return;
+        }
         setIsProcessing(true);
         try {
-            const { status, message } = await saveReceptor(formValues);
+            const { status, message } = await saveReceptor({ ...formValues, tipos_permitidos: configuraTipos ? tiposMarcados : undefined });
             notify({ message, type: status ? 'success' : 'error' });
             // Al editar se queda en el formulario para ver lo guardado; al crear vuelve a la lista
             if (status && newProduct) router.push('/admin/receptores');
@@ -170,6 +184,32 @@ export const ReceptoresForm = ({ receptor }: Props) => {
                             onChange={ handleChangeDireccion }
                         />
                     </div>                   
+                    {configuraTipos && (
+                        <fieldset className="col-span-2 border rounded p-3">
+                            <legend className="px-1 font-semibold">Documentos que se le pueden emitir</legend>
+                            <div className="flex flex-wrap gap-3">
+                                {TIPOS_COMPROBANTE_CLIENTE.filter(({ tipo }) => tiposAplicables.includes(tipo)).map(({ tipo, label }) => {
+                                    const marcado = tiposMarcados.includes(tipo);
+                                    return (
+                                        <label
+                                            key={tipo}
+                                            className={`flex items-center gap-2 px-4 py-2 rounded-md border-2 font-bold cursor-pointer select-none ${
+                                                marcado ? 'border-blue-600 bg-blue-50 text-blue-800' : 'border-gray-300 bg-white text-gray-500'
+                                            }`}
+                                        >
+                                            <input type="checkbox" className="h-5 w-5" checked={marcado} onChange={() => alternarTipo(tipo)} />
+                                            {label}
+                                        </label>
+                                    );
+                                })}
+                            </div>
+                            <p className={`text-sm mt-2 ${marcados.length === 0 ? 'text-red-600 font-semibold' : 'text-gray-600'}`}>
+                                {marcados.length === 0 && 'Marque al menos uno.'}
+                                {marcados.length > 0 && marcados.length === tiposAplicables.length && 'Sin límite: se le puede emitir cualquiera.'}
+                                {marcados.length > 0 && marcados.length < tiposAplicables.length && `En la venta solo aparecerá: ${nombresTipos(marcados)}.`}
+                            </p>
+                        </fieldset>
+                    )}
                     {!newProduct && saldo?.habilitado && (
                         <div className="col-span-2 border rounded p-3 bg-blue-50">
                             <p className="font-semibold">

@@ -1,5 +1,6 @@
 import { boletaRequiereDni, MENSAJE_BOLETA_SIN_DNI } from './autoboleteo';
 import { facturaSinRuc, MENSAJE_FACTURA_SIN_RUC } from './factura-receptor';
+import { leerTiposPermitidos, mensajeTipoNoPermitido, SQL_TIPOS_PERMITIDOS, tipoPermitido } from './tipos-comprobante-cliente';
 import { esPlacaOpcionalValida, MENSAJE_PLACA_INVALIDA, normalizarPlaca } from './placa';
 import { esClientesVarios, RAZON_SOCIAL_CLIENTES_VARIOS } from './clientes-varios';
 import { ICierreTurnoDetalle, ICierreTurnoSoles, IComprobanteAdmin, ICierreTurnoResponse, ICompraForm, IDbResponse, IEditarCierreTurno, IProduct, IProductoStoreResponse, ISerie } from '@/interfaces';
@@ -48,6 +49,16 @@ import { toLocaleStorage } from './formats';
             console.error(JSON.stringify(err));
             throw err;
         }
+    }
+
+    // Tipos de comprobante que se le pueden emitir a un cliente (Administracion > Clientes); null = todos.
+    // Clientes varios (documento 0) nunca se limita: lo usan el autoboleteo y las ventas sin identificar.
+    export async function tiposPermitidosDeCliente(numeroDocumento: string): Promise<string[] | null> {
+        const documento = String(numeroDocumento ?? '').trim();
+        if (!documento || esClientesVarios(documento)) return null;
+        const filas = await executeQuery<{ tipos: string | null }[]>(process.env.DB_DATABASE_AUXILIAR || '', SQL_TIPOS_PERMITIDOS,
+            [{ name: 'documento', type: sql.NVarChar, value: documento }]);
+        return leerTiposPermitidos(filas?.[0]?.tipos);
     }
 
     // omitirStock: las correcciones de un comprobante (nota de credito + comprobante nuevo) no deben mover el
@@ -157,6 +168,20 @@ import { toLocaleStorage } from './formats';
                               AND r.numero_documento = @documentoFactura`);
                         if (Number(notasValidas.recordset[0]?.validas) !== new Set(idsNotasAConsolidar).size) {
                             throw new Error('Las notas de despacho elegidas ya fueron facturadas o no pertenecen al cliente de la factura. Actualiza la lista de notas.');
+                        }
+                    }
+                    //Tipos de comprobante que el administrador le permite al cliente. No se aplica a:
+                    // - la factura con la que el administrador consolida notas de despacho: es el cobro normal de un cliente que
+                    //   solo recibe notas;
+                    // - la correccion: se valida en actions/correcciones ANTES de anular el original (aqui ya seria tarde);
+                    // - la reemision: repone una factura ya emitida que SUNAT no acepto, con el mismo cliente y tipo.
+                    if (!(esAdminEmisor && esConsolidacion) && !opciones.esCorreccion && !opciones.esReemision && !esClientesVarios(Receptor?.numero_documento)) {
+                        const sqlTiposRequest = new sql.Request(transaction);
+                        sqlTiposRequest.input('documento', sql.NVarChar, String(Receptor?.numero_documento ?? '').trim());
+                        const tipos = await sqlTiposRequest.query(SQL_TIPOS_PERMITIDOS);
+                        const permitidos = leerTiposPermitidos(tipos.recordset?.[0]?.tipos);
+                        if (permitidos && !tipoPermitido(permitidos, tipo_comprobante)) {
+                            throw new Error(mensajeTipoNoPermitido(permitidos));
                         }
                     }
                     //La nota de despacho es un documento interno (no va a SUNAT) y comparte la serie de los despachadores aunque la emita un

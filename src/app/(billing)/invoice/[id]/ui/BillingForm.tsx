@@ -1,14 +1,16 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { boletaRequiereDni, MENSAJE_BOLETA_SIN_DNI } from "@/utils/autoboleteo";
 import { cantidadParaFactura } from "@/utils/cantidad-factura";
 import { useSession } from "next-auth/react";
 import { useRouter } from "next/navigation";
-import { getSerieActivaRetroactiva, saveBilling, validatePrevBilling } from "@/actions";
+import { getReceptorByDocumento, getSerieActivaRetroactiva, getTiposPermitidos, saveBilling, validatePrevBilling } from "@/actions";
 import { useOrderAbastecimientoStore } from "@/store";
 import { Constants, initialBillingForm, notify, numbersToLetters } from "@/utils";
 import { AvisoCredito, Direccion, FechaEmision, NumeroDocumento, Observacion, Placa, RazonSocial, TipoComprobanteSelector, TipoPago, YapeDeLaVenta } from "./form-values";
 import { esPlacaOpcionalValida, MENSAJE_PLACA_INVALIDA, normalizarPlaca } from "@/utils/placa";
+import { mensajeTipoNoPermitido, tipoPermitido, tipoPorDocumento } from "@/utils/tipos-comprobante-cliente";
+import { useTiposPermitidos } from "@/utils/usar-tipos-permitidos";
 import { Comprobante } from "@/model";
 import { IBillingForm, IComprobanteAdminItem, IOrderItem, IReceptor } from "@/interfaces";
 
@@ -79,6 +81,51 @@ export const BillingForm = ({ orders, subTotal, totalIgv, total }: Props) => {
 
     const { tipoComprobante, tipoDocumento, numeroDocumento, razonSocial, placa, direccion, efectivo, tarjeta, yape } = formValues;
     const UsuarioId = +(session?.user.id || 0);
+
+    // Tipos de comprobante que el administrador le permite a este cliente. La factura que consolida notas de despacho
+    // no se limita: es el cobro normal de un cliente que solo recibe notas.
+    const { tiposPermitidos, setLimite } = useTiposPermitidos(numeroDocumento, notas.length === 0);
+    const applyDiscountIfExists = useOrderAbastecimientoStore((state) => state.applyDiscountIfExists);
+    const removeDiscounts = useOrderAbastecimientoStore((state) => state.removeDiscounts);
+    const lockBilling = useOrderAbastecimientoStore((state) => state.lockBilling);
+    const documentoActual = useRef(numeroDocumento);
+    documentoActual.current = numeroDocumento;
+    // Tipo que habia antes de cambiarlo por el limite del cliente: vuelve al cambiar de cliente, para que el siguiente
+    // no herede, p. ej., la nota de despacho
+    const cambioPorLimite = useRef<{ documento: string; anterior: string; aplicado: string } | null>(null);
+
+    useEffect(() => {
+        const cambio = cambioPorLimite.current;
+        if (!cambio || cambio.documento === numeroDocumento) return;
+        cambioPorLimite.current = null;
+        setFormValues(prev => prev.tipoComprobante === cambio.aplicado
+            ? { ...prev, tipoComprobante: tipoPorDocumento(prev.numeroDocumento, cambio.anterior) }
+            : prev);
+    }, [numeroDocumento]);
+
+    // Si el tipo elegido no se le puede emitir al cliente, queda elegido el que si
+    useEffect(() => {
+        if (!tiposPermitidos || tiposPermitidos.includes(tipoComprobante)) return;
+        const aplicado = tiposPermitidos[0];
+        const documento = numeroDocumento;
+        cambioPorLimite.current = { documento, anterior: cambioPorLimite.current?.anterior ?? tipoComprobante, aplicado };
+        setFormValues(prev => prev.numeroDocumento === documento ? { ...prev, tipoComprobante: aplicado } : prev);
+        // El serafin no lleva descuentos ni bloquea al cliente; los demas si (ver NumeroDocumento)
+        if (aplicado === Constants.TIPO_COMPROBANTE.CALIBRACION || tipoComprobante !== Constants.TIPO_COMPROBANTE.CALIBRACION) return;
+        lockBilling();
+        getReceptorByDocumento(documento).then(async receptor => {
+            if (documentoActual.current !== documento) return;
+            if (receptor) setFormValues(prev => ({ ...prev, razonSocial: receptor.razon_social, direccion: receptor.direccion, placa: receptor.placa }));
+            const { status } = await applyDiscountIfExists(documento);
+            if (status) notify({ message: "Descuento aplicado", type: 'success' });
+        }).catch(error => console.error('Error al cargar el cliente:', error));
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [tiposPermitidos, tipoComprobante, numeroDocumento]);
+
+    // El cliente se pudo cargar como boleta (con su descuento) antes de saber que solo admite serafin
+    useEffect(() => {
+        if (tiposPermitidos && tipoComprobante === Constants.TIPO_COMPROBANTE.CALIBRACION && hayDescuentoAplicado) removeDiscounts();
+    }, [tiposPermitidos, tipoComprobante, hayDescuentoAplicado, removeDiscounts]);
 
     // La serie activa (segun rol del usuario) decide si se puede elegir una fecha de
     // emision retroactiva para el tipo de comprobante actualmente seleccionado.
@@ -184,6 +231,16 @@ export const BillingForm = ({ orders, subTotal, totalIgv, total }: Props) => {
         event.preventDefault();
         if (!validateForm() || isProcessing) return;
         setIsProcessing(true);
+        // Se vuelve a leer al emitir (el limite pudo cambiar o no haber llegado aun): asi se corrige aqui, sin perder la venta
+        if (notas.length === 0) {
+            const permitidos = await getTiposPermitidos(numeroDocumento).catch(() => null);
+            if (permitidos && !tipoPermitido(permitidos, tipoComprobante)) {
+                setLimite({ documento: numeroDocumento, tipos: permitidos });
+                notify({ message: mensajeTipoNoPermitido(permitidos), type: 'error' });
+                setIsProcessing(false);
+                return;
+            }
+        }
         try { 
             await procesarComprobante();
         } finally {
@@ -272,7 +329,7 @@ export const BillingForm = ({ orders, subTotal, totalIgv, total }: Props) => {
         <div className="flex justify-between items-center">
             <h2 className="text-2xl mb-2 font-bold text-slate-800">{getTitle()}</h2>
         </div>
-        <TipoComprobanteSelector formValues={formValues} setFormValues={setFormValues} disabled={isDisabled} />
+        <TipoComprobanteSelector formValues={formValues} setFormValues={setFormValues} disabled={isDisabled} tiposPermitidos={tiposPermitidos} />
         <div className="flex flex-col mt-5">
 
             <form onSubmit={handlerProcessBilling} autoComplete="off" className="flex flex-col">
