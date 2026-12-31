@@ -6,7 +6,8 @@ import { auth } from '@/auth.config';
 import { Constants } from '@/utils/constants';
 import { toLocaleStorage } from '@/utils/formats';
 import { cantidadParaFactura } from '@/utils/cantidad-factura';
-import { executeQuery, saveBillingTransaction } from '@/utils/db';
+import { executeQuery, saveBillingTransaction, tiposPermitidosDeCliente } from '@/utils/db';
+import { mensajeTipoNoPermitido, tipoPermitido } from '@/utils/tipos-comprobante-cliente';
 import { generarPdfAlEmitir } from '@/utils/pdf-buzon';
 import { getHistoricoById } from '@/actions/historicos/get-historicos';
 import { saveCheckNc } from '@/actions/billing/save-billing';
@@ -21,6 +22,18 @@ const MESES_MAX_ADMIN = Constants.MESES_MAX_MODIFICAR_ADMIN;
 // El celular es obligatorio al rectificar: al menos 9 digitos (formato peruano), sin importar espacios o guiones
 const celularValido = (celular?: string) => (celular || '').replace(/\D/g, '').length >= 9;
 const MENSAJE_CELULAR = 'Ingresa el celular de contacto (9 dígitos) para poder emitir la rectificación';
+
+// Tipo que tendra el comprobante nuevo: nota de despacho si se pidio; si no, factura con RUC y boleta con DNI
+const tipoNuevo = (numero: string, aNotaDespacho: boolean): string => {
+    if (aNotaDespacho) return Constants.TIPO_COMPROBANTE.NOTA_DESPACHO;
+    return numero.length === 11 ? Constants.TIPO_COMPROBANTE.FACTURA : Constants.TIPO_COMPROBANTE.BOLETA;
+};
+
+// Mensaje si al cliente no se le puede emitir ese tipo (Administracion > Clientes); null si se puede
+async function motivoTipoNoPermitido(numero: string, tipo: string): Promise<string | null> {
+    const permitidos = await tiposPermitidosDeCliente(numero);
+    return permitidos && !tipoPermitido(permitidos, tipo) ? mensajeTipoNoPermitido(permitidos) : null;
+}
 
 interface IElegibilidad {
     ok: boolean;
@@ -127,6 +140,8 @@ export async function crearSolicitudCorreccion(input: ICorreccionInput): Promise
     const tipoDocumento = numero.length === 11 ? Constants.TIPO_DOCUMENTO.RUC_SUNAT : Constants.TIPO_DOCUMENTO.DNI_SUNAT;
 
     try {
+        const noPermitido = await motivoTipoNoPermitido(numero, tipoNuevo(numero, false));
+        if (noPermitido) return { status: false, message: noPermitido };
         await executeQuery(db(),
             `INSERT INTO SolicitudesCorreccion
                 (ComprobanteId, numeracion_comprobante, tipo_documento, numero_documento, razon_social, direccion, placa, celular,
@@ -203,6 +218,8 @@ export async function corregirComoAdmin(input: ICorreccionInput): Promise<IRespu
     ];
 
     try {
+        const noPermitido = await motivoTipoNoPermitido(numero, tipoNuevo(numero, aNotaDespacho));
+        if (noPermitido) return { status: false, message: noPermitido };
         let solicitudId = elegible.solicitudId;
         if (solicitudId) {
             // Habia una solicitud RECHAZADA (solo hay una por comprobante): se reutiliza con los datos del administrador
@@ -325,6 +342,12 @@ export async function aprobarSolicitud(id: number): Promise<IRespuestaCorreccion
         //    decisión queda registrada en AnulacionesBoleta, así un reintento sigue por el mismo camino.
         let ncNumeracion = sol.nc_numeracion;
         let porAnulacion = !ncNumeracion && await anulacionRegistrada(id);
+        // El tipo permitido se valida antes de anular nada. Si un intento anterior ya anulo el original, se termina:
+        // no puede quedar anulado y sin reemplazo.
+        if (!ncNumeracion && !porAnulacion) {
+            const noPermitido = await motivoTipoNoPermitido(sol.numero_documento, tipoNuevo(sol.numero_documento, sol.tipo_comprobante_nuevo === Constants.TIPO_COMPROBANTE.NOTA_DESPACHO));
+            if (noPermitido) return { status: false, message: noPermitido };
+        }
         if (!ncNumeracion && !porAnulacion && original.tipo_comprobante === Constants.TIPO_COMPROBANTE.BOLETA
             && await anulableSinNotaCredito(sol.ComprobanteId)) {
             // Solo se registra la decisión: la boleta se marca anulada recién cuando existe el comprobante nuevo (paso 3),

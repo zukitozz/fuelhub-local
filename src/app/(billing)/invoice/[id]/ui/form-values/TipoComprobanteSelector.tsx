@@ -1,22 +1,18 @@
 'use client'
 import { IBillingForm } from '@/interfaces/billing.interface';
 import { useOrderAbastecimientoStore } from '@/store';
-import { Constants } from '@/utils';
+import { nombresTipos, TIPOS_COMPROBANTE_CLIENTE } from '@/utils/tipos-comprobante-cliente';
 
 interface Props {
     formValues: IBillingForm;
     setFormValues: (values: IBillingForm) => void;
     disabled?: boolean;
+    // Tipos que se le pueden emitir al cliente cargado; null = todos
+    tiposPermitidos?: string[] | null;
 }
 
-const opciones = [
-    { label: 'Boleta', tipo: Constants.TIPO_COMPROBANTE.BOLETA },
-    { label: 'Factura', tipo: Constants.TIPO_COMPROBANTE.FACTURA },
-    { label: 'Nota despacho', tipo: Constants.TIPO_COMPROBANTE.NOTA_DESPACHO },
-    { label: 'Serafín', tipo: Constants.TIPO_COMPROBANTE.CALIBRACION },
-];
-
-export const TipoComprobanteSelector = ({ formValues, setFormValues, disabled = false }: Props) => {
+export const TipoComprobanteSelector = ({ formValues, setFormValues, disabled = false, tiposPermitidos = null }: Props) => {
+    const opciones = TIPOS_COMPROBANTE_CLIENTE.filter(({ tipo }) => !tiposPermitidos || tiposPermitidos.includes(tipo));
     const removeDiscounts = useOrderAbastecimientoStore((state) => state.removeDiscounts);
     const unlockBilling = useOrderAbastecimientoStore((state) => state.unlockBilling);
 
@@ -58,6 +54,11 @@ export const TipoComprobanteSelector = ({ formValues, setFormValues, disabled = 
                     </button>
                 );
             })}
+            {tiposPermitidos && (
+                <p role="status" className="w-full text-sm font-semibold text-amber-700">
+                    A este cliente solo se le emite: {nombresTipos(tiposPermitidos)}
+                </p>
+            )}
         </div>
     );
 };

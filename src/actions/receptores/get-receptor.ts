@@ -1,6 +1,6 @@
 'use server';
 import { IReceptor } from '@/interfaces';
-import { executeQuery } from '@/utils/db';
+import { executeQuery, tiposPermitidosDeCliente } from '@/utils/db';
 
 interface TableResponseReceptoresProps {
   receptores: IReceptor[];
@@ -69,7 +69,9 @@ export async function getReceptor(id: number): Promise<IReceptor> {
         process.env.DB_DATABASE_AUXILIAR||"", 
         `SELECT id,numero_documento,tipo_documento,razon_social,direccion,correo,placa,credito_limite FROM Receptores WHERE id = ${id}`
     );
-     return receptores[0] as IReceptor;
+    const receptor = receptores[0] as IReceptor;
+    if (receptor) receptor.tipos_permitidos = await tiposPermitidosDeCliente(receptor.numero_documento);
+    return receptor;
     } catch (error) {
         console.error("Error fetching getReceptor:");
         console.error(JSON.stringify(error));

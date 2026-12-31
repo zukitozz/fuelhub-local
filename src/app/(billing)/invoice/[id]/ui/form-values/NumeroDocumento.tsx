@@ -5,6 +5,7 @@ import { useOrderAbastecimientoStore } from "@/store";
 import { IBillingForm } from '@/interfaces/billing.interface';
 import { Constants, notify } from '@/utils';
 import { armarDireccion, mensajeSinDatos, situacionSunat, SituacionSunat } from '@/utils/contribuyente';
+import { tipoPorDocumento } from '@/utils/tipos-comprobante-cliente';
 import { IoPricetag } from 'react-icons/io5';
 import { esClientesVarios, RAZON_SOCIAL_CLIENTES_VARIOS } from '@/utils/clientes-varios';
 
@@ -110,8 +111,7 @@ export const NumeroDocumento = ({ formValues, setFormValues, sinBloqueo = false 
         const { numeroDocumento, tipoComprobante: tipoActual } = formValues;
         // La selección manual de Nota de despacho / Serafín (calibración) no se pisa al tipear el documento.
         // Con el campo vacío tampoco se pisa: los botones Boleta/Factura limpian el documento y su selección debe mantenerse.
-        const esSeleccionManual = tipoActual === Constants.TIPO_COMPROBANTE.NOTA_DESPACHO || tipoActual === Constants.TIPO_COMPROBANTE.CALIBRACION;
-        const tipoComprobante = (esSeleccionManual || numeroDocumento.length === 0) ? tipoActual : (numeroDocumento.length === 11 ? Constants.TIPO_COMPROBANTE.FACTURA : (  (numeroDocumento.length === 8 || numeroDocumento === "0") ? Constants.TIPO_COMPROBANTE.BOLETA : ''));
+        const tipoComprobante = tipoPorDocumento(numeroDocumento, tipoActual);
         const tipoDocumento = numeroDocumento.length === 11 ? Constants.TIPO_DOCUMENTO.RUC : (  (numeroDocumento.length === 8 || numeroDocumento === "0") ? Constants.TIPO_DOCUMENTO.DNI : '');
         // Clientes varios (documento 0): nombre fijo y sin dirección. La placa se puede escribir, pero solo queda
         // en el comprobante (no se asocia al cliente). Al salir de ese documento se limpia el nombre fijo.
