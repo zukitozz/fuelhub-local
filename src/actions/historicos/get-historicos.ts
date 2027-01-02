@@ -93,6 +93,34 @@ export async function getHistoricos(page: number, perPage: number, fecha: string
             // tabla SolicitudesCorreccion inexistente: sin correcciones que mostrar
         }
 
+        // Boletas que se modifican sin nota de credito (mismas condiciones que anulableSinNotaCredito en
+        // actions/correcciones) y las ya anuladas asi. La anulacion se lee de la tabla y no de errors: si la boleta se
+        // anulo antes de enviarse, el facturador borra errors al confirmar el envio. Sin la tabla, todo sigue como antes.
+        try {
+            const ids = historicos.map(h => Number(h.id)).filter(id => Number.isInteger(id) && id > 0);
+            if (ids.length > 0) {
+                const boletas = await executeQuery<{ id: number; anulada: number; anulable: number }[]>(
+                    process.env.DB_DATABASE_AUXILIAR||"",
+                    `SELECT c.id,
+                            CASE WHEN a.nuevo_numeracion IS NOT NULL THEN 1 ELSE 0 END AS anulada,
+                            CASE WHEN a.id IS NULL
+                                  AND CAST(c.fecha_emision AS date) = CAST(DATEADD(hour, -5, GETUTCDATE()) AS date)
+                                  AND CAST(DATEADD(hour, -5, GETUTCDATE()) AS time) < CAST('${Constants.HORA_LIMITE_ANULACION_BOLETA}' AS time)
+                                 THEN 1 ELSE 0 END AS anulable
+                     FROM Comprobantes c LEFT JOIN AnulacionesBoleta a ON a.ComprobanteId = c.id
+                     WHERE c.tipo_comprobante = '03' AND c.id IN (${ids.join(',')})`
+                );
+                const porId = new Map(boletas.map(b => [Number(b.id), b]));
+                historicos.forEach(h => {
+                    const b = porId.get(Number(h.id));
+                    if (b?.anulada) h.anulada = 1;
+                    h.anulable_sin_nc = b?.anulable ?? 0;
+                });
+            }
+        } catch {
+            // tabla AnulacionesBoleta inexistente: las boletas se modifican con nota de credito
+        }
+
         return {
             historicos : historicos as IComprobanteHistorico[],
             pageNumbers

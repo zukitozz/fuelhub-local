@@ -9,6 +9,7 @@ import { useSession } from "next-auth/react";
 
 import { ChangeEvent, SetStateAction, useEffect, useState } from 'react';
 import { Constants, toLocaleOnlyDate, toLocaleShow } from '@/utils';
+import { permiteCorregir } from '@/utils/boleta-modificable';
 import AccionesAdmin from './AccionesAdmin';
 import ImpresionOperador from './ImpresionOperador';
 
@@ -42,9 +43,12 @@ export const HistoricosTable = ({ page, perPage }: TableProps) => {
     // Las notas de crédito las emiten solo los administradores; los griferos no ven el botón
     const isAdmin = session?.user?.rol === Constants.ROL.ADMIN_ROLE;
     const islaSesion = Number(session?.user?.islaId) || 0;
+    // Aceptado, o boleta de hoy que se anula sin nota de crédito (esa se corrige apenas se emite)
+    const envioPermiteCorregir = (item: IComprobanteHistorico) =>
+        !item.anulada && permiteCorregir({ enviado: item.enviado, errors: item.errors, anulableSinNotaCredito: !!item.anulable_sin_nc });
     // Mismas reglas que valida el servidor: factura o boleta aceptada, de su isla, sin cierre ni corrección previa
     const puedeCorregir = (item: IComprobanteHistorico) =>
-        ['01', '03'].includes(item.tipo_codigo ?? '') && !!item.enviado && !item.errors && !item.numeracion_documento_afectado
+        ['01', '03'].includes(item.tipo_codigo ?? '') && envioPermiteCorregir(item) && !item.numeracion_documento_afectado
         && !item.CierreturnoId && !item.correccion_estado && islaSesion > 0 && Number(item.IslaId) === islaSesion;
     // El administrador corrige directamente facturas/boletas aceptadas de los ultimos MESES_MAX_MODIFICAR_ADMIN meses (sin importar isla ni cierre de turno);
     // el servidor lo vuelve a validar
@@ -67,7 +71,7 @@ export const HistoricosTable = ({ page, perPage }: TableProps) => {
         return !Number.isNaN(emision.getTime()) && emision.toISOString().slice(0, 10) >= limiteModificar && diasDesdeEmision(item) >= 0;
     };
     const puedeCorregirAdmin = (item: IComprobanteHistorico) =>
-        ['01', '03'].includes(item.tipo_codigo ?? '') && !!item.enviado && !item.errors && !item.nc_en_espera && !item.numeracion_documento_afectado
+        ['01', '03'].includes(item.tipo_codigo ?? '') && envioPermiteCorregir(item) && !item.nc_en_espera && !item.numeracion_documento_afectado
         && item.correccion_estado !== 'PENDIENTE' && item.correccion_estado !== 'APROBADA' && dentroDelPlazo(item);
     const [date, setDate] = useState<string>(toLocaleOnlyDate(new Date(Date.now() - (5 * 60 * 60 * 1000))));   
     const [numeracion, setNumeracion] = useState<string>(''); 
@@ -147,13 +151,13 @@ export const HistoricosTable = ({ page, perPage }: TableProps) => {
                             )}
                             {/* Boleta anulada al modificarla sin nota de crédito: tampoco es un error */}
                             {!!item.anulada && (
-                                <span title={item.errors} className="bg-gray-200 text-gray-700 inline-flex items-center text-xs font-semibold px-2.5 py-1 rounded-full cursor-help">ANULADA</span>
+                                <span title={item.errors || 'Boleta anulada sin nota de crédito: se informa a SUNAT con el resumen diario'} className="bg-gray-200 text-gray-700 inline-flex items-center text-xs font-semibold px-2.5 py-1 rounded-full cursor-help">ANULADA</span>
                             )}
                             {item.errors && !item.esperando && !item.anulada && (
                                 <Link href={"#"} className="bg-red-100 text-red-800 hover:bg-red-200 inline-flex items-center text-xs font-semibold px-2.5 py-1 rounded-full">ERROR</Link>
                             )}
                             {/* Aceptado por SUNAT: enviado y sin error */}
-                            {!!item.enviado && !item.errors && !item.esperando && (
+                            {!!item.enviado && !item.errors && !item.esperando && !item.anulada && (
                                 <span className="bg-green-100 text-green-800 inline-flex items-center text-xs font-semibold px-2.5 py-1 rounded-full">ACEPTADO</span>
                             )}
                             {!!item.nc_en_espera && (
@@ -178,7 +182,7 @@ export const HistoricosTable = ({ page, perPage }: TableProps) => {
                                     id={item.id || 0}
                                     session={session}
                                     // Con una corrección pendiente o aprobada, la nota de crédito la genera esa corrección
-                                    puedeNotaCredito={!!item.enviado && !item.errors && !item.nc_en_espera && !item.numeracion_documento_afectado
+                                    puedeNotaCredito={!!item.enviado && !item.errors && !item.anulada && !item.nc_en_espera && !item.numeracion_documento_afectado
                                         && item.correccion_estado !== 'PENDIENTE' && item.correccion_estado !== 'APROBADA'}
                                     puedeModificar={puedeCorregirAdmin(item)}
                                     puedeModificarNotaDespacho={item.tipo_codigo === Constants.TIPO_COMPROBANTE.NOTA_DESPACHO && (item.estado_nota_despacho === null || item.estado_nota_despacho === undefined)}

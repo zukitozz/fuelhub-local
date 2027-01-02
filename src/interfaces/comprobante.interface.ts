@@ -100,8 +100,11 @@ export interface IComprobanteHistorico extends IComprobanteAdmin {
     pdf_bytes?: number;
     // 1 si este comprobante (una NC) espera a que SUNAT acepte la boleta; su errors es un aviso
     esperando?: number;
-    // Boleta anulada al modificarla sin nota de credito (errors empieza con Constants.BOLETA_ANULADA_MARCA)
+    // Boleta anulada al modificarla sin nota de credito (tabla AnulacionesBoleta, o errors empieza con
+    // Constants.BOLETA_ANULADA_MARCA)
     anulada?: number;
+    // Boleta que a esta hora se modifica sin nota de credito: no hace falta esperar a que se envie
+    anulable_sin_nc?: number;
     // Numeracion de la NC que espera sobre este comprobante, si la hay
     nc_en_espera?: string | null;
     // Código SUNAT del tipo ('01', '03', '07'...): tipo_comprobante llega como nombre en el histórico
