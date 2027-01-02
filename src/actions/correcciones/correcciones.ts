@@ -8,6 +8,7 @@ import { toLocaleStorage } from '@/utils/formats';
 import { cantidadParaFactura } from '@/utils/cantidad-factura';
 import { executeQuery, saveBillingTransaction, tiposPermitidosDeCliente } from '@/utils/db';
 import { mensajeTipoNoPermitido, tipoPermitido } from '@/utils/tipos-comprobante-cliente';
+import { permiteCorregir } from '@/utils/boleta-modificable';
 import { generarPdfAlEmitir } from '@/utils/pdf-buzon';
 import { getHistoricoById } from '@/actions/historicos/get-historicos';
 import { saveCheckNc } from '@/actions/billing/save-billing';
@@ -47,7 +48,8 @@ interface IElegibilidad {
 }
 
 // Reglas para que un grifero pueda corregir un comprobante: es de su isla, todavía no tiene
-// cierre de turno, es una factura o boleta ya aceptada, no tiene nota de crédito ni una solicitud previa.
+// cierre de turno, es una factura o boleta ya aceptada (una boleta de hoy que se anula sin nota de crédito no espera el
+// envío, ver permiteCorregir), no tiene nota de crédito ni una solicitud previa.
 // El administrador (admin=true) modifica directamente, sin solicitud del grifero: de cualquier isla, con o sin
 // turno cerrado, pero solo comprobantes emitidos en los ultimos MESES_MAX_ADMIN meses (sea factura, boleta o nota de
 // despacho el comprobante nuevo).
@@ -71,7 +73,8 @@ async function validarElegibilidad(comprobanteId: number, islaSesion: number, ad
     const c = filas?.[0];
     if (!c) return no('El comprobante no existe');
     if (!['01', '03'].includes(c.tipo_comprobante)) return no('Solo se pueden corregir facturas y boletas');
-    if (!c.enviado || (c.errors && c.errors !== 'null')) return no('El comprobante aún no fue aceptado');
+    const anulableSinNc = !c.enviado && await anulableSinNotaCredito(comprobanteId);
+    if (!permiteCorregir({ enviado: c.enviado, errors: c.errors, anulableSinNotaCredito: anulableSinNc })) return no('El comprobante aún no fue aceptado');
     if (c.numeracion_documento_afectado) return no('El comprobante ya tiene una nota de crédito');
     const ok = (): IElegibilidad => ({ ok: true, message: '', total: Number(c.total), numeracion: c.numeracion_comprobante, islaId: Number(c.IslaId) || 0, solicitudId: c.solicitud_id ?? null });
     if (admin) {
@@ -348,8 +351,18 @@ export async function aprobarSolicitud(id: number): Promise<IRespuestaCorreccion
             const noPermitido = await motivoTipoNoPermitido(sol.numero_documento, tipoNuevo(sol.numero_documento, sol.tipo_comprobante_nuevo === Constants.TIPO_COMPROBANTE.NOTA_DESPACHO));
             if (noPermitido) return { status: false, message: noPermitido };
         }
-        if (!ncNumeracion && !porAnulacion && original.tipo_comprobante === Constants.TIPO_COMPROBANTE.BOLETA
-            && await anulableSinNotaCredito(sol.ComprobanteId)) {
+        const sinNotaCredito = !ncNumeracion && !porAnulacion && original.tipo_comprobante === Constants.TIPO_COMPROBANTE.BOLETA
+            && await anulableSinNotaCredito(sol.ComprobanteId);
+        // La solicitud se pudo enviar antes de que el facturador mandara la boleta. Si a esta hora sigue sin aceptarse y
+        // ya toca nota de crédito (pasó la hora límite u otro día), o si el envío dio error, no se emite nada todavía.
+        if (!ncNumeracion && !porAnulacion && !original.enviado
+            && !permiteCorregir({ enviado: original.enviado, errors: original.errors, anulableSinNotaCredito: sinNotaCredito })) {
+            return {
+                status: false,
+                message: `${original.numeracion_comprobante} todavía no fue aceptado${original.errors ? ' y tiene un error de envío: revísalo' : ': espera un par de minutos'} antes de aprobar la corrección`,
+            };
+        }
+        if (sinNotaCredito) {
             // Solo se registra la decisión: la boleta se marca anulada recién cuando existe el comprobante nuevo (paso 3),
             // así si algo falla a la mitad el original sigue intacto (incluido es_credito, que hereda el nuevo).
             await executeQuery(db(),
@@ -461,7 +474,8 @@ export async function aprobarSolicitud(id: number): Promise<IRespuestaCorreccion
                 [{ name: 'n', value: nuevoNumeracion, type: sql.NVarChar }, { name: 'id', value: id, type: sql.Int }]);
         }
         // 3) Boleta anulada sin nota de crédito: se marca la original. Deja de valer como venta (el reporte mensual
-        //    excluye los comprobantes con errors) y es_credito = 0 porque el crédito del cliente lo consume el nuevo
+        //    excluye las de AnulacionesBoleta con comprobante nuevo; la marca en errors es solo informativa, porque el
+        //    facturador la borra si confirma el envío después) y es_credito = 0 porque el crédito del cliente lo consume el nuevo
         //    (igual que en Reemisiones). El facturador la informa a SUNAT con estado 3 desde mañana.
         if (porAnulacion) {
             await executeQuery(db(),

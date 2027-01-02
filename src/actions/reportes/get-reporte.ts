@@ -95,6 +95,12 @@ async function existeTablaReemisiones(db: string): Promise<boolean> {
         `select case when OBJECT_ID('dbo.Reemisiones', 'U') is null then 0 else 1 end as existe`))?.[0]?.existe === 1;
 }
 
+// Igual con AnulacionesBoleta (docs/sql/anulaciones-boleta.sql)
+async function existeTablaAnulaciones(db: string): Promise<boolean> {
+    return (await executeQuery<{ existe: number }[]>(db,
+        `select case when OBJECT_ID('dbo.AnulacionesBoleta', 'U') is null then 0 else 1 end as existe`))?.[0]?.existe === 1;
+}
+
 export async function obtieneReporteDeclaracionMensual(fecha: string): Promise<IReporteDeclaracionMensual[]> {
     const split_fecha = fecha.split("-");
     const db = process.env.DB_DATABASE_AUXILIAR||"";
@@ -113,6 +119,11 @@ export async function obtieneReporteDeclaracionMensual(fecha: string): Promise<I
     const joinsReemision = existeReemisiones
         ? `left join Reemisiones ro on ro.ComprobanteId = c.id and ro.estado = 'EMITIDA'
            left join Reemisiones rn on rn.nuevo_id = c.id`
+        : '';
+    //Boleta modificada sin nota de credito: no cuenta como venta, la reemplaza el comprobante nuevo. Se mira la tabla y no
+    //errors, que el facturador borra si confirma el envio despues de la anulacion.
+    const filtroAnuladas = await existeTablaAnulaciones(db)
+        ? `and not exists (select 1 from AnulacionesBoleta ab where ab.ComprobanteId = c.id and ab.nuevo_numeracion is not null)`
         : '';
     const filtroErrores = existeReemisiones
         ? `(ISNULL(c.errors, '') = '' or ro.id is not null)`
@@ -140,7 +151,7 @@ export async function obtieneReporteDeclaracionMensual(fecha: string): Promise<I
             inner join Receptores r on c.ReceptorId = r.id
             inner join Items i on i.ComprobanteId = c.id
             ${joinsReemision}
-            where YEAR(fecha_emision) = '${split_fecha[0]}' and MONTH(fecha_emision) = '${split_fecha[1]}' and tipo_comprobante in ('01','03','07') and ${filtroErrores}
+            where YEAR(fecha_emision) = '${split_fecha[0]}' and MONTH(fecha_emision) = '${split_fecha[1]}' and tipo_comprobante in ('01','03','07') and ${filtroErrores} ${filtroAnuladas}
             order by c.fecha_emision, c.id, i.id;
         `
     );
